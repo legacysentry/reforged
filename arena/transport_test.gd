@@ -19,4 +19,25 @@ func _initialize():
  assert(link.fragment(other).is_empty())
  assert(link.fragment(packets[5])==data)
  print("Loopback snapshot reassembly OK")
+ var peer=PacketPeerUDP.new()
+ assert(peer.bind(0,"127.0.0.1")==OK)
+ assert(link.udp.bind(0,"127.0.0.1")==OK)
+ link.port=peer.get_local_port()
+ link.actions.assign(["23 70",[11,2,3,4],10])
+ link.send_input(0,0,0)
+ assert(link.actions.size()==3)
+ link.latest={"look_id":5}
+ for i in 3:link.send_input(0,0,0)
+ assert(link.actions.is_empty())
+ link.latest={}
+ link.actions.append("22 ls2cmd open")
+ link.stop()
+ for suffix in ["0 0","5 23 70","5 11 2 3 4","5 10","0 9"]:
+  for i in 100:
+   if peer.get_available_packet_count():break
+   OS.delay_msec(1)
+  assert(peer.get_available_packet_count()>0)
+  assert(peer.get_packet().get_string_from_utf8()==link.key+" 0 0.00000 0.00000 "+suffix)
+ peer.close()
+ print("Pre-connect heartbeat, mixed action queue and early disconnect OK")
  quit()

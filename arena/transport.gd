@@ -111,15 +111,19 @@ func poll(dt):
 
 func send_input(buttons,pitch,yaw):
  if port==0:return
- udp.set_dest_address("127.0.0.1",port)
- var action=actions.pop_front() if actions.size() and (latest or actions[0]==9) else 0
+ # Keep the adapter alive while the first snapshot is pending. Queued
+ # settings, menu selections and chat lines must wait for an active session.
+ var action=actions.pop_front() if not latest.is_empty() and not actions.is_empty() else 0
  var code="%d %d %d %d"%action if action is Array else str(action)
+ send_packet(buttons,pitch,yaw,code)
+
+func send_packet(buttons,pitch,yaw,code:String):
+ udp.set_dest_address("127.0.0.1",port)
  udp.put_packet(("%s %d %.5f %.5f %d %s"%[key,buttons,pitch,yaw,int(latest.get("look_id",0)),code]).to_utf8_buffer())
 
 func stop():
  if port and udp.is_bound():
-  actions.assign([9])
-  send_input(0,0,0)
+  send_packet(0,0,0,"9")
  udp.close()
  parts.clear()
  fragment_id=-1
