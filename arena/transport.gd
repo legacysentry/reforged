@@ -85,16 +85,43 @@ func fragment(bytes:PackedByteArray)->PackedByteArray:
  parts.clear()
  return data
 
-func start() -> String:
- if OS.get_name()=="Windows":
-  return "Для сетевого матча нужен адаптер Legacy Sentry для Windows."
+static func game_dir() -> String:
+ if OS.get_name()=="Windows" and not OS.has_feature("editor"):
+  return OS.get_executable_path().get_base_dir().path_join("runtime")
+ var root=OS.get_environment("LS2_ROOT")
+ if root.is_empty():root=OS.get_environment("HOME")+"/code/legacysentry2"
+ return root.path_join("client/game")
+
+func start(offline:=false) -> String:
  stop()
- if not FileAccess.file_exists(NATIVE+".cache/game/xash3d"):
+ var windows=OS.get_name()=="Windows"
+ var engine=game_dir().path_join("LegacySentry.exe")
+ if windows:
+  if OS.has_feature("editor") or not FileAccess.file_exists(engine):
+   return "Распакуй папку runtime рядом с Reforged.exe и запусти игру из архива."
+ elif not FileAccess.file_exists(NATIVE+".cache/game/xash3d"):
   return "Запусти Play.command для сборки адаптера LegacySentry."
  if udp.bind(37961,"127.0.0.1",1048576)!=OK:
   return "Сетевой матч уже открыт или локальный порт 37961 занят."
  key=Crypto.new().generate_random_bytes(16).hex_encode()
- pid=OS.create_process("/bin/bash",[ProjectSettings.globalize_path(NATIVE+"run.sh"),str(udp.get_local_port()),key,PROD])
+ if windows:
+  var args=PackedStringArray(["-game","cstrike","-windowed","-width","640","-height","480",
+   "-noenginemouse","-nojoy","-nointro","+fps_max","100","+gl_vsync","0","+cl_timeout","15",
+   "+name","Arena","+cl_hide_motd","1","+hud_fastswitch","1"])
+  if offline:args.append("-nosound")
+  else:args.append_array(PackedStringArray(["+connect",PROD,"gs"]))
+  var env={"ARENA_PORT":str(udp.get_local_port()),"ARENA_KEY":key,
+   "XASH3D_BASEDIR":game_dir(),"XASH3D_RODIR":""}
+  var previous={}
+  for name in env:
+   if OS.has_environment(name):previous[name]=OS.get_environment(name)
+   OS.set_environment(name,env[name])
+  pid=OS.create_process(engine,args)
+  for name in env:
+   if previous.has(name):OS.set_environment(name,previous[name])
+   else:OS.unset_environment(name)
+ else:
+  pid=OS.create_process("/bin/bash",[ProjectSettings.globalize_path(NATIVE+"run.sh"),str(udp.get_local_port()),key,"offline" if offline else PROD])
  if pid<=0:
   stop()
   return "Ошибка запуска LegacySentry."

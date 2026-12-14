@@ -89,12 +89,10 @@ func _ready():
  lighting()
  settings.applied.connect(apply_settings)
  apply_settings()
- var root=OS.get_environment("LS2_ROOT")
- if root.is_empty():root=OS.get_environment("HOME")+"/code/legacysentry2"
- valid=level.load_map(root+"/client/game/cstrike/maps/"+MAP+".bsp") and not level.spawns_ct.is_empty()
+ valid=level.load_map(NET.game_dir()+"/cstrike/maps/"+MAP+".bsp") and not level.spawns_ct.is_empty()
  if valid:
   for finish in finishes.values():level.shelter.bind_material(finish)
- if not valid:status="Нет карты de_dust2_2x2.bsp в клиенте LegacySentry2. Проверь LS2_ROOT."
+ if not valid:status="Нет карты de_dust2_2x2.bsp. Проверь папку "+NET.game_dir()
  overview()
  var layer=CanvasLayer.new()
  add_child(layer)
@@ -120,8 +118,40 @@ func _ready():
   music.stream=preload("res://medieval_forest_fantasy.ogg")
   update_music()
   music.play()
- if "arena-shot" in args:capture()
+ if "check-runtime" in args:check_runtime()
+ elif "arena-shot" in args:capture()
  elif "connect" in args:join_server()
+
+func check_runtime():
+ if not valid:
+  push_error(status)
+  get_tree().quit(1)
+  return
+ var error=link.start(true)
+ if error:
+  push_error(error)
+  get_tree().quit(1)
+  return
+ var child=link.pid
+ var deadline=Time.get_ticks_msec()+30000
+ while not link.port and not link.failed and Time.get_ticks_msec()<deadline:
+  await get_tree().process_frame
+  link.poll(get_process_delta_time())
+ var connected=link.port!=0
+ link.stop()
+ deadline=Time.get_ticks_msec()+6000
+ while OS.is_process_running(child) and Time.get_ticks_msec()<deadline:
+  await get_tree().process_frame
+ if OS.is_process_running(child):
+  OS.kill(child)
+  push_error("Engine did not shut down after the offline check")
+  get_tree().quit(1)
+ elif not connected:
+  push_error("Engine exited without an authenticated snapshot")
+  get_tree().quit(1)
+ else:
+  print("Reforged runtime OK: map, engine, authenticated loopback and shutdown")
+  get_tree().quit()
 
 func supported(id):
  return arsenal.supports(id)
