@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource path="res://arena/arena.gd" type="Script" id="1"]
+
+[node name="Citadel" type="Node3D"]
+script = ExtResource("1")

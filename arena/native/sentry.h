@@ -1,0 +1,95 @@
+#pragma once
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+/* A snapshot of the studio models accepted for this frame. No radar,
+ * motion records or lookups by entity index: those can outlive visibility.
+ * The LegacySentry client's HUD_AddEntity has already animated the head. */
+enum { ARENA_BASE = 1, ARENA_HEAD = 2, ARENA_MAX_TURRETS = 128 };
+typedef struct {
+    int id, team, parts, level, sequence, body, base_body;
+    float origin[3], yaw, pitch, base_yaw, health;
+} ArenaTurret;
+
+typedef struct {
+    int count;
+    ArenaTurret items[ARENA_MAX_TURRETS];
+} ArenaTurrets;
+
+static void Arena_AddTurret(ArenaTurrets *list, const cl_entity_t *e)
+{
+    static const struct { const char *path; int part, level; } models[] = {
+        {"models/ls2/sentry_base1_v4.mdl", ARENA_BASE, 1},
+        {"models/ls2/sentry_base2_v4.mdl", ARENA_BASE, 2},
+        {"models/ls2/sentry_base_v3.mdl",  ARENA_BASE, 3},
+        {"models/ls2/sentry1_v4.mdl", ARENA_HEAD, 1},
+        {"models/ls2/sentry2_v4.mdl", ARENA_HEAD, 2},
+        {"models/ls2/sentry3_v3.mdl", ARENA_HEAD, 3},
+        {"models/ls2/sentry4_v3.mdl", ARENA_HEAD, 4},
+    };
+    if (!e->model || e->index <= 0 || (e->curstate.effects & EF_NODRAW) ||
+        e->curstate.renderfx == kRenderFxHologram ||
+        (e->curstate.rendermode != kRenderNormal && e->curstate.renderamt <= 0)) return;
+
+    int part = 0, level = 0;
+    for (size_t i = 0; i < sizeof(models) / sizeof(*models); ++i) {
+        if (strcmp(e->model->name, models[i].path)) continue;
+        part = models[i].part;
+        level = models[i].level;
+        break;
+    }
+    if (!part || !isfinite(e->angles[YAW])) return;
+    float pos[3] = {e->origin[0], e->origin[1], e->origin[2] - (part == ARENA_HEAD ? 16 : 0)};
+    if (!isfinite(pos[0]) || !isfinite(pos[1]) || !isfinite(pos[2])) return;
+    const int team = (e->curstate.colormap & 255) ? 2 : 1;
+    const float hp = fmaxf(0, fminf(1, (e->curstate.skin - 2) / 253.f));
+    ArenaTurret *s = NULL;
+    for (int i = 0; i < list->count; ++i) {
+        ArenaTurret *other = &list->items[i];
+        if (other->team != team || fabsf(other->origin[0] - pos[0]) > 1 ||
+            fabsf(other->origin[1] - pos[1]) > 1 || fabsf(other->origin[2] - pos[2]) > 1) continue;
+        s = other;
+        break;
+    }
+    if (!s) {
+        if (list->count >= ARENA_MAX_TURRETS) return;
+        s = &list->items[list->count++];
+        *s = (ArenaTurret){.id=e->index, .team=team, .level=level, .yaw=e->angles[YAW],
+                           .base_yaw=e->angles[YAW], .health=hp};
+    }
+    if (!s->parts || part == ARENA_BASE) memcpy(s->origin, pos, sizeof(pos));
+    s->parts |= part;
+    s->health = fminf(s->health, hp);
+    if (part == ARENA_BASE) {
+        s->id = e->index;
+        s->base_yaw = e->angles[YAW];
+        s->base_body = e->curstate.body;
+    } else {
+        s->level = level;
+        s->yaw = e->angles[YAW];
+        s->pitch = e->curstate.controller[1] * (100.f / 255.f) - 50;
+        s->sequence = e->curstate.sequence;
+        s->body = e->curstate.body;
+    }
+}
+
+/* End the players array, add turrets and close the packet. Even a full
+ * snapshot cannot exceed the loopback datagram budget or lose the HUD. */
+static size_t Arena_EndPacket(char *frame, size_t cap, size_t used, const ArenaTurrets *list)
+{
+    const char key[] = "],\"turrets\":[";
+    if (used >= cap || cap - used < sizeof(key) + 2) return 0;
+    memcpy(frame + used, key, sizeof(key)-1);
+    used += sizeof(key)-1;
+    for (int i = 0; list && i < list->count; ++i) {
+        const ArenaTurret *s = &list->items[i];
+        int n = snprintf(frame + used, cap - used, "%s[%d,%d,%.2f,%.2f,%.2f,%.2f,%d,%.2f,%d,%.3f,%.2f,%d,%d,%d]",
+            i ? "," : "", s->id, s->team, s->origin[0], s->origin[1], s->origin[2], s->yaw,
+            s->level, s->pitch, s->sequence, s->health, s->base_yaw, s->parts, s->body, s->base_body);
+        if (n < 0 || (size_t)n + 3 > cap - used) break;
+        used += (size_t)n;
+    }
+    memcpy(frame + used, "]}", 3);
+    return used + 2;
+}

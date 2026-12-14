@@ -1,0 +1,228 @@
+extends Control
+const GOLD=Color("f3cd88")
+const ICE=Color("80f4ec")
+const WHITE=Color("f1e8d8")
+const INK=Color("08101bf0")
+var game
+var serif=SystemFont.new()
+var sans=SystemFont.new()
+var play
+var local
+var back
+var leave
+var close
+
+func button(y,title,fn,primary=false):
+ var b=Button.new()
+ add_child(b)
+ b.text=title
+ b.position=Vector2(98,y)
+ b.size=Vector2(426,58)
+ b.focus_mode=Control.FOCUS_NONE
+ b.add_theme_font_override("font",sans)
+ b.add_theme_font_size_override("font_size",21)
+ b.add_theme_color_override("font_color",Color("141b25") if primary else WHITE)
+ b.add_theme_color_override("font_hover_color",Color("101621") if primary else ICE)
+ for state in ["normal","hover","pressed"]:
+  var box=StyleBoxFlat.new()
+  box.bg_color=(GOLD if state=="normal" else Color("ffe6af")) if primary else Color("122431e9" if state=="normal" else "234858")
+  box.border_color=Color("ac8856" if primary else "46616b")
+  box.set_border_width_all(1)
+  box.set_corner_radius_all(4)
+  b.add_theme_stylebox_override(state,box)
+ b.pressed.connect(fn)
+ return b
+
+func setup(parent):
+ game=parent
+ set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ mouse_filter=MOUSE_FILTER_IGNORE
+ serif.font_names=["Georgia","Times New Roman","DejaVu Serif"]
+ sans.font_names=["Avenir Next","Arial","DejaVu Sans"]
+ play=button(424,"Войти на сервер",func():game.begin(game.ONLINE),true)
+ local=button(496,"Тренировка с ботами",func():game.begin(game.TRAIN))
+ back=button(424,"Продолжить",func():game.set_menu(false),true)
+ leave=button(496,"Выйти из матча",game.disconnect_session)
+ close=button(568,"Закрыть игру",game.close_game)
+ refresh()
+
+func refresh():
+ play.visible=game.menu and not game.mode
+ local.visible=play.visible
+ play.disabled=not game.valid
+ local.disabled=not game.valid
+ back.visible=game.menu and game.mode!=0
+ leave.visible=back.visible
+ close.visible=game.menu
+
+func text_at(x,y,s,px,c=WHITE,face=null):
+ draw_string(face if face else sans,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,c)
+
+func center(y,s,px,c=WHITE):
+ draw_string(sans,Vector2(0,y),s,HORIZONTAL_ALIGNMENT_CENTER,1600,px,c)
+
+func _draw():
+ if not game:return
+ if game.menu:
+  for i in 200:
+   draw_rect(Rect2(i*5,0,5,900),Color(.018,.036,.065,.97*(1.-smoothstep(.26,1.,i/200.))))
+  text_at(99,154,"L E G A C Y    /    S E N T R Y",18,ICE)
+  text_at(94,235,"Legacy",66,WHITE,serif)
+  text_at(94,308,"Sentry",66,GOLD,serif)
+  draw_line(Vector2(100,343),Vector2(523,343),Color("ab895a"),1.5)
+  text_at(100,384,"de_dust2_2x2    ·    "+("ТРЕНИРОВКА" if game.mode==1 else game.NET.PROD),19)
+  if game.status!="":
+   draw_multiline_string(sans,Vector2(100,666),game.status,HORIZONTAL_ALIGNMENT_LEFT,495,18,4,Color("ffb098"))
+  text_at(100,793,"WASD   Движение       Space   Прыжок       R   Заряд",17)
+  text_at(100,825,"ЛКМ   Огонь       ПКМ   Прицел       M   Музыка",17)
+  return
+ if game.mode==2 and game.last_frame.is_empty():
+  draw_rect(Rect2(0,0,1600,900),Color("0612219c"))
+  center(433,"Подключение к LegacySentry",33,GOLD)
+  center(482,game.NET.PROD+"     ·     Esc   Меню",21)
+  return
+ if game.mode==2 and game.fade.a>0:draw_rect(Rect2(0,0,1600,900),game.fade)
+ if game.damage>0:
+  for i in 28:
+   var k=i*4
+   draw_rect(Rect2(k,k,1600-k*2,900-k*2),Color(.99,.06,.02,game.damage*(1.-i/28.)),false,4)
+ var tag="ТРЕНИРОВКА" if game.mode==1 else ("ЛАЗУРЬ   /   CT" if game.team==2 else "БАГРЯНЕЦ   /   T")
+ draw_rect(Rect2(555,16,490,48),INK)
+ center(48,"%s     ◆     СЧЁТ   %d"%[tag,game.frags],19,GOLD)
+ if game.mode==2:
+  if game.team not in [1,2] or game.last_frame.get("team_menu",false):
+   draw_rect(Rect2(420,354,760,140),INK)
+   center(408,"Выбор стороны",28,GOLD)
+   center(459,"1   Багрянец (T)       2   Лазурь (CT)       3   Автовыбор",22)
+   return
+  draw_server_menu()
+  if game.hp>0:draw_buffs()
+  if not game.supported(game.weapon) and not game.link.ui.top():
+   draw_rect(Rect2(360,80,880,48),INK)
+   center(111,"O   Оружие       1   Основное       2   Пистолет",19)
+ if game.hp<=0:
+  center(450,"Ожидание возрождения",29,GOLD)
+  return
+ var mid=Vector2(800,450)
+ for i in 4:
+  var dir=Vector2.RIGHT.rotated(i*PI*.5)
+  var gap=8.+game.kick*11.
+  if game.ads<.85:
+   draw_line(mid+dir*gap,mid+dir*(gap+11),INK,5,true)
+   draw_line(mid+dir*gap,mid+dir*(gap+11),ICE,2,true)
+  if game.marker>0:
+   dir=dir.rotated(PI*.25)
+   draw_line(mid+dir*13,mid+dir*24,WHITE,3,true)
+ draw_circle(mid,4,INK)
+ draw_circle(mid,2.4,ICE)
+ for x in [36,1264]:
+  draw_rect(Rect2(x,805,300,62),INK)
+  draw_line(Vector2(x,805),Vector2(x+300,805),GOLD,2)
+ text_at(60,846,"ЗДОРОВЬЕ",19,GOLD)
+ text_at(241,848,str(game.hp),30,ICE)
+ fitted(1282,845,"ЗАРЯД" if game.reload_time>0 else game.weapon_title(),145,17,GOLD)
+ var count="%02d / %s"%[maxi(0,game.clip),"∞" if game.reserve<0 else str(game.reserve)]
+ if game.weapon==29:count=""
+ if game.weapon==4:count=str(maxi(0,game.reserve))
+ fitted(1430,848,count,115,25,ICE,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func fitted(x,y,s,w,px,c,align=HORIZONTAL_ALIGNMENT_LEFT):
+ while px>14 and sans.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>w:px-=1
+ draw_string(sans,Vector2(x,y),s,align,w,px,c)
+
+func draw_server_menu():
+ var ui=game.link.ui
+ if ui.toast and Time.get_ticks_msec()<ui.expires:
+  draw_rect(Rect2(464,138,672,58),INK)
+  fitted(480,174,ui.toast,640,19,WHITE,HORIZONTAL_ALIGNMENT_CENTER)
+ if ui.hint:
+  draw_rect(Rect2(504,600,592,40),INK)
+  fitted(518,627,ui.hint,564,18,WHITE,HORIZONTAL_ALIGNMENT_CENTER)
+ var m=ui.top()
+ if not m:
+  draw_rect(Rect2(35,750,210,39),INK)
+  text_at(51,776,"B    Меню игрока",18,GOLD)
+  return
+ var pg=ui.page(m)
+ var node=m.nodes[m.path[-1][0]]
+ var height=134
+ var subtitle=m.subtitle if not node.id else node.desc
+ if subtitle:height+=30
+ for row in pg.rows:
+  height+=13 if row[1].kind==3 else 42
+  if row[1].desc and row[1].kind==0:height+=22
+ if pg.pages>1:height+=36
+ if m.nodes[0].desc:height+=29
+ var y=maxi(20,roundi(440-height*.5))
+ var left=35
+ var width=488
+ draw_rect(Rect2(left,y,width,height),Color("071321f4"))
+ draw_rect(Rect2(left,y,width,height),Color("95734c"),false,1.3)
+ draw_rect(Rect2(left,y,4,66),GOLD)
+ fitted(57,y+43,node.label,321,28,GOLD)
+ fitted(380,y+42,node.hint,120,18,Color("98aebe"),HORIZONTAL_ALIGNMENT_RIGHT)
+ y+=69
+ if subtitle:
+  fitted(57,y+17,subtitle,442,17,WHITE)
+  y+=30
+ draw_line(Vector2(56,y),Vector2(502,y),Color("726048"))
+ y+=8
+ for row in pg.rows:
+  var n=row[1]
+  if n.kind==3:
+   draw_line(Vector2(56,y+6),Vector2(502,y+6),Color("384c59"))
+   y+=13
+   continue
+  var disabled=bool(n.state&1)
+  var ink=Color("acb8c5") if disabled else (Color("ff9578") if n.state&64 else WHITE)
+  if row[0]:
+   draw_rect(Rect2(55,y+6,30,30),Color("20313e") if disabled else Color("22424b"))
+   fitted(55,y+28,str(row[0]),30,19,ink if disabled else ICE,HORIZONTAL_ALIGNMENT_CENTER)
+  var right=n.right
+  var label=("✓   " if n.state&2 else "")+n.label
+  var room=250 if right else 367
+  if n.hint:
+   var label_width=mini(room-65,ceili(sans.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x)+4)
+   fitted(99,y+28,label,label_width,21,ink)
+   fitted(105+label_width,y+28,n.hint,room-label_width,17,Color("a7bbc6"))
+  else:fitted(99,y+28,label,room,21,ink)
+  fitted(351,y+28,right,124,18,ink if disabled else GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+  if n.kind==1:text_at(487,y+28,"›",24,ink)
+  y+=42
+  if n.desc and n.kind==0:
+   fitted(99,y+10,n.desc,397,16,Color("a5b7c8"))
+   y+=22
+ if pg.pages>1:
+  var nav="8  Назад      %d / %d      9  Далее"%[pg.number+1,pg.pages] if m.view!=2 else "%d  Далее     %d / %d"%[pg.next,pg.number+1,pg.pages]
+  text_at(57,y+23,nav,18,ICE)
+  y+=36
+ if m.nodes[0].desc:
+  fitted(57,y+20,m.nodes[0].desc,440,17,WHITE)
+  y+=29
+ draw_line(Vector2(56,y+4),Vector2(502,y+4),Color("726048"))
+ if m.view!=3:
+  var back="Назад" if node.id else (node.close if node.close else "Закрыть")
+  text_at(65,y+38,"0     "+back,20,GOLD)
+  text_at(405,y+38,"B  /  N",17,Color("98aebe"))
+
+const POWERS=["","Пробитие","Вампиризм","Ускорение","Регенерация","Невидимость","Пулемёт"]
+const TINT=["","ff7862","c18aff","5bdaff","67ff9b","d1e8ff","ffb744"]
+func draw_buffs():
+ var now=Time.get_ticks_msec()
+ var y=228
+ for kind in game.link.buffs:
+  var timer=game.link.buffs[kind]
+  var remaining=timer[0]-now
+  if remaining<=0:continue
+  var color=Color(TINT[kind])
+  draw_rect(Rect2(1310,y,254,64),INK)
+  var p=Vector2(1529,y+32)
+  draw_arc(p,24,0,TAU,48,Color("3c4656"),3,true)
+  draw_arc(p,24,-PI*.5,TAU*remaining/timer[1]-PI*.5,48,color,3,true)
+  fitted(1325,y+39,POWERS[kind],166,20,color)
+  fitted(1509,y+39,str(ceili(remaining*.001)),40,18,WHITE,HORIZONTAL_ALIGNMENT_CENTER)
+  y+=70
+ var armor=int(game.last_frame.get("armor",0))
+ if armor>0:
+  draw_rect(Rect2(346,805,160,62),INK)
+  fitted(359,845,"БРОНЯ   %d"%armor,137,19,ICE)
