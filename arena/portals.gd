@@ -43,7 +43,6 @@ func _create(id,kind):
  var light=OmniLight3D.new()
  art.add_child(light)
  light.light_color=COLORS[kind]
- light.omni_range=2.75
  light.position=Vector3(0,MID,.28)
  light.light_volumetric_fog_energy=.3
  light.distance_fade_enabled=true
@@ -69,6 +68,7 @@ func sync(rows:Array):
   var base=Vector3(r[2],r[4],-r[3])/40.
   end.root.transform=Transform3D(axes,base)
   end.mid=base+axes.y*MID
+  end.light.omni_range=4.8 if get_parent().level.shelter.covered(end.mid+axes.z*.55) else 2.75
  for id in instances.keys():
   if not seen.has(id):
    instances[id].root.queue_free()

@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D wear : repeat_enable,filter_linear_mipmap_anisotropic;
 uniform int surface_type;
+#include "res://arena/shelter.gdshaderinc"
+instance uniform bool first_person = false;
 varying vec3 local;
 varying vec3 weights;
 void vertex(){
@@ -48,5 +50,15 @@ void fragment(){
    float glint=pow(max(0.,dot(refl,normalize(vec3(-.6,.65,.38)))),12.);
    EMISSION=base*(.023+.085*glint+.074*rim)+vec3(.038,.061,.092)*rim;
   }
+ }
+ // The held model shares materials with world props. Sample at the eye
+ // so all its parts cross a doorway together, independent of animation.
+ if(first_person){
+  float cover=roof_cover(CAMERA_POSITION_WORLD);
+  float sky=sky_light(cover);
+  AO=sky*sky;
+  METALLIC*=sky;
+  SPECULAR=.5*sky;
+  EMISSION*=1.-cover*(surface_type==2 ? .84 : .95);
  }
 }

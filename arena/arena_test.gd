@@ -7,11 +7,23 @@ func run():
  root.add_child(g)
  assert(g.valid and g.menu and not g.mode)
  assert(g.level.spawns_ct.size()==20)
- var mat=g.level.get_node("Citadel").mesh.surface_get_material(0)
+ var citadel=g.level.get_node("Citadel")
+ assert(citadel.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED)
+ var tags=citadel.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+ assert(tags.has(Vector2(g.level.STRAP,0)) and tags.has(Vector2(g.level.STRAP_EDGE,0)))
+ var mat=citadel.mesh.surface_get_material(0)
  var roads=g.level.get_node("Cobbles")
  assert(roads.get_child_count()>0)
  var paving=roads.get_child(0).multimesh.mesh.surface_get_material(0)
  assert(paving.get_shader_parameter("embedded"))
+ var shelter=g.level.shelter
+ assert(mat.get_shader_parameter("shelter_map")==shelter.texture)
+ assert(paving.get_shader_parameter("shelter_map")==shelter.texture)
+ # CT spawn, the walkway above it, and the tunnel by the stacked crates.
+ assert(shelter.covered(Vector3(4,-1.55,-54)))
+ assert(not shelter.covered(Vector3(4,3,-54)))
+ assert(shelter.covered(Vector3(-11,1.55,7)))
+ assert(not shelter.covered(Vector3(-11,5,7)))
  for section in roads.get_children():
   assert(section is MultiMeshInstance3D and section.multimesh.instance_count>0)
  for key in preload("res://arena/keep_materials.gd").MAPS:

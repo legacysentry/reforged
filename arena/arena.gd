@@ -134,6 +134,7 @@ func equip(id):
   for part in model.find_children("*","MeshInstance3D"):
    part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
    part.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+   part.set_instance_shader_parameter("first_person",valid)
   model.hide()
   models[id]=model
  gear=models[id]
@@ -463,8 +464,11 @@ func lighting():
  sun.shadow_bias=.025
  sun.shadow_normal_bias=.58
  sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+ # Include distant towers in the near cascades as well as the far ones.
+ sun.directional_shadow_pancake_size=100.
+ sun.directional_shadow_blend_splits=true
  sun.shadow_contact_shadows_allow=true
- sun.shadow_opacity=.86
+ sun.shadow_opacity=1.
  sun.shadow_enabled=true
  sun.directional_shadow_max_distance=70
  # Emit in world space so the dust does not rotate with the camera.
@@ -504,6 +508,7 @@ func finish_model(ob):
     finish.shader=preload("res://relic.gdshader")
     finish.set_shader_parameter("wear",preload("res://wear.png"))
     finish.set_shader_parameter("surface_type",kind)
+    if valid:level.shelter.bind_material(finish)
     finishes[kind]=finish
    part.set_surface_override_material(idx,finishes[kind])
 

@@ -28,6 +28,11 @@ func run():
  assert(p.instances[74].pulse>0. and p.exit_time==0.)
  p.sync([])
  assert(p.instances.is_empty())
+ p.sync([[74,1,-247,2127.5,-120.8,0,0,0]])
+ var bridge_light=p.instances[74].light
+ assert(is_equal_approx(bridge_light.omni_range,4.8))
+ p.sync([rows[1]])
+ assert(is_equal_approx(bridge_light.omni_range,2.75))
  p.clear()
  print("Portal transforms and passage OK")
  g.close_game()

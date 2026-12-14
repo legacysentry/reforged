@@ -19,6 +19,8 @@ func run():
  for id in [22,28,15,14,18,19,30,8,27,3,16,17,26,1,10,11,20,4,29]:
   g.equip(id)
   assert(g.models[id]==g.gear)
+  for part in g.gear.find_children("*","MeshInstance3D"):
+   assert(part.get_instance_shader_parameter("first_person")==true)
   g.gear.show()
   for other in g.models:assert(g.models[other].visible==(other==id))
  g.equip(0)

@@ -10,6 +10,7 @@ uniform sampler2D sand_arm : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D turf_diff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D turf_nor : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D turf_arm : repeat_enable, filter_linear_mipmap_anisotropic;
+#include "res://arena/shelter.gdshaderinc"
 #include "res://arena/soil.gdshaderinc"
 varying vec3 world;
 varying vec3 face;
@@ -57,6 +58,7 @@ void fragment() {
 	float rand=hash(floor(st));
 	float rough=.8;
 	float metal=0.;
+	float specular=.5;
 	float h=fill*.025+.006*rand;
 	vec3 col=mix(vec3(.21,.194,.18),vec3(.415,.335,.265),rand*.83+stain*.17);
 	vec2 slope=vec2(0.);
@@ -83,32 +85,57 @@ void fragment() {
 	}
 	vec3 emit=vec3(0.);
 	vec3 bronze=vec3(.62,.324,.09);
-	vec3 iron=vec3(.086,.098,.126);
+	vec3 iron=vec3(.16,.155,.14)*(.62+.52*chip.b);
 	vec2 f=fract(UV)-.5;
 	vec2 a=abs(f);
-	if(kind==2 || kind==4) {
+	bool joinery=kind==2 || kind==4 || kind==11 || kind==12;
+	if(joinery) {
 		vec2 w=UV*vec2(7.,.42);
 		float vein=texture(wear,w*.4).b;
-		float seam=band(fract(w.x)-.5,.018);
-		col=mix(vec3(.097,.036,.018),vec3(.52,.246,.086),vein)*(1.-seam*.77);
-		h=.016*(1.-seam)+vein*.007;
-		float frame=max(a.x,a.y);
-		float straps=band(a.y-.295,.025);
-		if(kind==2) straps=max(straps,band(a.x-a.y,.04));
-		if(kind==4) straps=max(straps,band(a.x,.019));
-		float stud=band(length(vec2(fract(f.x*6.)-.5,(a.y-.295)*6.)),.086);
-		float steel=max(smoothstep(.402,.42,frame),straps);
-		float gold=max(band(frame-.427,.008),stud);
-		col=mix(col,mix(iron,bronze,gold),steel);
-		metal=.53*steel;
-		rough=.74-.18*steel;
-		h+=steel*.042+gold*.012;
+		float board=hash(vec2(floor(w.x),floor(UV.y)));
+		float joint=abs(fract(w.x)-.5);
+		float seam=1.-smoothstep(.006,.026,joint);
+		float bevel_wood=smoothstep(.01,.085,joint);
+		col=mix(vec3(.105,.041,.018),vec3(.49,.234,.079),vein);
+		col*=(.79+.38*board)*(1.-seam*.82);
+		// Signed distances to the perimeter, cross braces and bands.
+		float frame=.413-max(a.x,a.y);
+		float brace=kind!=4 ? abs(a.x-a.y)*.707-.029 : a.x-.019;
+		float strap=min(abs(a.y-.295)-.026,brace);
+		float edge=min(frame,strap);
+		float steel=kind==4 ? 1.-smoothstep(-.002,.002,edge) : float(kind!=2);
+		float lip=1.-smoothstep(-.009,.001,edge);
+		float groove=1.-smoothstep(.001,.004,abs(edge+.012));
+		float radius=length(vec2((fract(f.x*6.)-.5)/6.,a.y-.295));
+		if(kind==12) radius=1.;
+		float stud=1.-smoothstep(.011,.015,radius);
+		float socket=1.-smoothstep(.016,.022,radius);
+		float dome=1.-smoothstep(0.,.015,radius);
+		float recess=1.-smoothstep(.0,.022,edge);
+		occlusion=mix((1.-.52*recess)*(.68+.32*bevel_wood),1.,steel);
+		vec3 fitting=iron*(.58+.52*lip-.32*groove);
+		fitting=mix(fitting,iron*(.36+.98*stud+.52*dome),socket);
+		col=mix(col,fitting,steel);
+		metal=.28*steel;
+		specular=mix(.13,.36,steel);
+		rough=mix(.93,.68,steel);
+		// Separate relief keeps the plank seams out of the iron.
+		float plank=.0035*bevel_wood+.00065*vein+.001*board;
+		float plate=.005+.009*lip-.002*groove;
+		h=mix(plank,mix(plate,.012+.008*dome,socket),steel);
+		if(kind==12) {
+			col=iron*.42;
+			h=0.;
+		}
 	} else if(kind==3) {
-		float ridge=band(a.y-.345,.024);
-		float braid=band(abs(fract(f.x*6.)-.5)*.49-a.y,.017);
-		col=mix(col*.48,bronze,max(ridge,braid));
-		h+=ridge*.034+braid*.013;
-		metal=.54;
+		// Forged clamps across the stone coping, spaced in metres.
+		vec2 local=vec2((fract(p.x/1.35)-.5)*1.35,f.y);
+		float clamp_band=1.-smoothstep(.082,.096,abs(local.x));
+		float bolt=1.-smoothstep(.023,.031,length(vec2(local.x,abs(local.y)-.24)));
+		col=mix(col*.72,iron*(1.+bolt*.7),clamp_band);
+		h=mix(h,.037+bolt*.014,clamp_band);
+		metal=.31*clamp_band;
+		rough=mix(rough,.72,clamp_band);
 	} else if(kind==5) {
 		f.y=(5.53-world.y)/4.3;
 		float arch=max(max(a.x-.18,f.y-.215),length(vec2(a.x+.135,min(f.y+.025,0.)*1.6))-.315);
@@ -143,13 +170,17 @@ void fragment() {
 	vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX);
 	vec3 rx=cross(dy,NORMAL),ry=cross(NORMAL,dx);
 	float det=dot(dx,rx);
-	if(kind!=10) h+=(chip.b*.007+grain.b*.025)*((kind==0 || kind==1 || kind==9) ? .18 : 1.);
+	if(kind!=10 && !joinery) h+=(chip.b*.007+grain.b*.025)*((kind==0 || kind==1 || kind==9) ? .18 : 1.);
 	vec3 grad=(rx*dFdx(h)+ry*dFdy(h))*sign(det)/max(abs(det),.00000001);
 	// OpenGL normal maps point up along negative texture V.
 	vec3 detail=mat3(VIEW_MATRIX)*(u*slope.x-v*slope.y);
 	detail-=NORMAL*dot(NORMAL,detail);
+	if (joinery) grad /= 1. + 1.8*length(grad);
 	NORMAL=normalize(NORMAL+detail-clamp(grad,vec3(-.84),vec3(.84)));
-	AO=occlusion;
+	float cover=roof_cover(world+face*.28);
+	AO=occlusion*sky_light(cover);
+	metal*=1.-.35*cover;
+	SPECULAR=specular*(1.-.3*cover);
 	ALBEDO=(kind==1 || kind==9) ? col : col*(.52+.58*chip.b+.38*grain.b);
 	ROUGHNESS=rough;
 	METALLIC=metal;

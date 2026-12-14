@@ -12,6 +12,8 @@ const TAPESTRY := 6
 const IRON := 7
 const FLAME := 8
 const PATH := 9
+const STRAP := 11
+const STRAP_EDGE := 12
 const HIDDEN := -1
 
 var spawns_ct := PackedVector3Array()
@@ -32,6 +34,7 @@ var _lights: Array[OmniLight3D] = []
 var _clock := 0.0
 var _crowns := {}
 var _details := preload("res://arena/keep_details.gd").new()
+var shelter := preload("res://arena/shelter.gd").new()
 var _ground := preload("res://arena/keep_ground.gd").new()
 var _plants := preload("res://arena/keep_plants.gd").new()
 
@@ -127,6 +130,8 @@ func _face(i: int) -> bool:
 	if absf(n.y)>.65 and kind==WINDOW: kind=STONE
 	if n.y>.65 and kind==STONE: kind=PAVING
 	elif n.y<=.65 and kind in [PAVING,PATH]: kind=STONE
+	if n.y < -.25 and kind not in [HIDDEN,CHEST,DOOR]: shelter.ceiling(pts,n)
+	if kind==CHEST: _crate(pts,n,coords,u*SCALE/_sizes[tex].x,v*SCALE/_sizes[tex].y)
 	if kind==PATH: _ground.face(pts,n)
 	if kind==PAVING: _ground.scatter(pts)
 	# Decoration receives only the visible surface. Collision stays BSP-only.
@@ -140,6 +145,48 @@ func _face(i: int) -> bool:
 			_collision.append(pts[k])
 			if kind!=HIDDEN: _vertex(pts[k],n,coords[k],kind)
 	return true
+
+# The BSP can split one crate face into multiple polygons or repeat its UVs.
+# Clip the ironwork to each piece and lift it along the face normal in metres.
+func _crate(points: PackedVector3Array, normal: Vector3, uv: PackedVector2Array, u: Vector3, v: Vector3) -> void:
+	var basis := Basis(u,v,normal).transposed()
+	if absf(basis.determinant())<.00001: return
+	var axes := basis.inverse()
+	var origin := points[0]-axes.x*uv[0].x-axes.y*uv[0].y
+	var bounds := Rect2(uv[0],Vector2.ZERO)
+	for p in uv: bounds=bounds.expand(p)
+	for x in range(floori(bounds.position.x),ceili(bounds.end.x)):
+		for y in range(floori(bounds.position.y),ceili(bounds.end.y)):
+			var center := Vector2(x+.5,y+.5)
+			var frame := Transform3D(axes,origin+axes.x*center.x+axes.y*center.y)
+			var clip := PackedVector2Array()
+			for p in uv: clip.append(p-center)
+			for sign_x in [-1.,1.]:
+				var side := Vector2(.4565*sign_x,0)
+				_bar(frame,clip,side,Vector2(0,.5),.0435,.068)
+				_bar(frame,clip,Vector2(0,side.x),Vector2(.413,0),.0435,.068)
+				_bar(frame,clip,Vector2(0,.295*sign_x),Vector2(.413,0),.026,.055)
+				_bar(frame,clip,Vector2.ZERO,Vector2(.413,.413*sign_x),.029,.038+.005*sign_x)
+
+func _bar(frame: Transform3D, clip: PackedVector2Array, center: Vector2, axis: Vector2, width: float, depth: float) -> void:
+	var across := axis.orthogonal().normalized()*width
+	var outline := PackedVector2Array([center-axis-across,center+axis-across,center+axis+across,center-axis+across])
+	var n := frame.basis.z.normalized()
+	for poly in Geometry2D.intersect_polygons(clip,outline):
+		if poly.size()<3: continue
+		if Geometry2D.is_polygon_clockwise(poly): poly.reverse()
+		if frame.basis.determinant()<0: poly.reverse()
+		var base := PackedVector3Array()
+		for p in poly: base.append(frame*Vector3(p.x,p.y,0))
+		var lift := n*depth
+		# Faces and bars are convex. Godot uses clockwise front triangles.
+		for i in range(2,poly.size()):
+			for k in [0,i,i-1]: _vertex(base[k]+lift,n,poly[k]+Vector2(.5,.5),STRAP)
+		for i in poly.size():
+			var a := base[i-1]
+			var b := base[i]
+			var side := (b-a).cross(n).normalized()
+			for p in [a,a+lift,b+lift,a,b+lift,b]: _vertex(p,side,Vector2.ZERO,STRAP_EDGE)
 
 # Turned metal fittings and ribbed stone pinnacles. The last ring tapers to a point.
 func _profile(base: Vector3, profile: PackedVector2Array, sides: int, kind: int) -> void:
@@ -217,6 +264,8 @@ func load_map(path: String) -> bool:
 	if _loaded or not FileAccess.file_exists(path) or not _lumps.is_empty(): return false
 	if not _read(FileAccess.get_file_as_bytes(path)): return false
 	var models := _lumps[14]
+	var bounds := AABB(_point(models,0)/SCALE,(_point(models,12)-_point(models,0))/SCALE).abs()
+	shelter.setup(bounds)
 	for m in range(0,models.size(),64):
 		# The wire lamps are replaced with hanging braziers at the light entities.
 		if m!=0 and (m<=12*64 or m==15*64): continue
@@ -226,7 +275,8 @@ func load_map(path: String) -> bool:
 		for j in range(f,end):
 			if not _face(j*20): return false
 	if _collision.is_empty(): return false
-	_skyline(AABB(_point(models,0)/SCALE,(_point(models,12)-_point(models,0))/SCALE).abs())
+	shelter.bake()
+	_skyline(bounds)
 	for i in range(0,_candidates.size(),2):
 		var p := _candidates[i]
 		var n := _candidates[i+1]
@@ -246,10 +296,13 @@ func load_map(path: String) -> bool:
 	var mat := ShaderMaterial.new()
 	mat.shader=preload("res://arena/keep.gdshader")
 	preload("res://arena/keep_materials.gd").configure(mat)
+	shelter.bind_material(mat)
 	mesh.surface_set_material(0,mat)
 	var keep := MeshInstance3D.new()
 	keep.mesh=mesh
 	keep.name="Citadel"
+	# BSP walls can have only the interior face. Block sunlight from either side.
+	keep.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	add_child(keep)
 	_details.finish(self,mat)
 	_plants.finish(self,_ground.tufts)

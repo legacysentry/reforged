@@ -14,6 +14,7 @@ uniform sampler2D turf_diff : source_color, repeat_enable, filter_linear_mipmap_
 uniform sampler2D turf_nor : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D turf_arm : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform bool rain = false;
+#include "res://arena/shelter.gdshaderinc"
 #include "res://arena/soil.gdshaderinc"
 uniform bool embedded = false;
 varying float height_above_soil;
@@ -28,6 +29,7 @@ void vertex(){
 
 void fragment(){
 	int kind=int(UV.x+.5);
+	float cover = embedded ? roof_cover(p) : 0.;
 	vec2 q=p.xz+p.y*vec2(.73,.81);
 	float broad=texture(wear,q*.069).b;
 	float stain=texture(wear,q*.31).b;
@@ -73,7 +75,7 @@ void fragment(){
 			surface = mix(texture(road_arm,paving).rg,surface,sand);
 			slope = mix(texture(road_nor,paving).rg*2.-1.,slope,sand);
 			if (rain) {
-				float wet = smoothstep(.28,.65,.66*broad+.34*stain)*(1.-sand*.74);
+				float wet = smoothstep(.28,.65,.66*broad+.34*stain)*(1.-sand*.74)*(1.-cover);
 				c *= 1.-wet*.45;
 				surface.g = mix(surface.g,.19,wet);
 				slope *= 1.-wet*.82;
@@ -126,6 +128,12 @@ void fragment(){
 			vec3 soil_normal = normalize(floor_normal + vec3(soil_slope.x,0.,-soil_slope.y));
 			NORMAL = normalize(mix(NORMAL,mat3(VIEW_MATRIX)*soil_normal,buried));
 		}
+	}
+	if (embedded) {
+		AO *= sky_light(cover);
+		// Sheltered cobbles stay dry even at grazing angles.
+		rough = mix(rough, max(rough, .78), cover);
+		SPECULAR = mix(.5, .25, cover);
 	}
 	ROUGHNESS=rough;
 }

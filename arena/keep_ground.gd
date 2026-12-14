@@ -124,6 +124,7 @@ func finish(parent: Node3D):
 	mat.shader = preload("res://arena/ruins/masonry.gdshader")
 	preload("res://arena/keep_materials.gd").configure(mat)
 	mat.set_shader_parameter("embedded",true)
+	parent.shelter.bind_material(mat)
 	stone.surface_set_material(0,mat)
 	var root := Node3D.new()
 	root.name = "Cobbles"
