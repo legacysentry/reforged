@@ -134,7 +134,8 @@ def glove(short=False,dual=False):
    x,y,z=verts[i]
    if x<0 and y>.365:
     verts[i]=V((x,y-(y-.365)*.70,z-.032))
-for id in designs:
+orb_only="--orb-only" in __import__("sys").argv
+for id in ([] if orb_only else designs):
  reset()
  r.seed(id*313)
  relic(id)
@@ -151,7 +152,11 @@ reset()
 gold="e4ac52M";ink="232238M";azure="28589bM"
 def offset_prop():
  for i,v in enumerate(verts):verts[i]=v+V((-.052,.135,.065))
+r.seed(1252)
 glove(dual=True)
+offset_prop()
+mesh('Gauntlet')
+verts=[];faces=[];cols=[];mats={}
 # A bound spirit orb, surrounded by rune-capped ribs.
 for j in range(9):
  a=tau*j/9
@@ -170,6 +175,7 @@ ring(0,.325,.117,[(0,.043),(.016,.038),(.018,.04),(.022,.035)],gold,16,.01)
 offset_prop()
 mesh('Spark')
 save('arena/arsenal/4')
+if orb_only:__import__('sys').exit(0)
 glove(dual=True)
 # Crescent talisman with a translucent-looking core.
 ring(.01,.33,-.073,[(-.085,.024),(-.063,.036),(.051,.035),(.064,.046),(.078,.021)],ink,12)

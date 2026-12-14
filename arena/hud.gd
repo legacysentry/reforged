@@ -3,6 +3,11 @@ const GOLD=Color("f3cd88")
 const ICE=Color("80f4ec")
 const WHITE=Color("f1e8d8")
 const INK=Color("08101bf0")
+const DAMAGE_MINE=Color("8cc8ff")
+const DAMAGE_ON_ME=Color("ff5c5c")
+const DAMAGE_GRENADE_COUNT=Color("b8bcc8")
+const DAMAGE_SCALE=900./720.
+var damage_numbers=preload("res://arena/damage_numbers.gd").new()
 var game
 var sans=SystemFont.new()
 var fps_label=Label.new()
@@ -29,7 +34,12 @@ func setup(parent):
  box.bg_color=INK
  fps_label.add_theme_stylebox_override("normal",box)
  game.settings.applied.connect(update_fps_visibility)
+ game.link.damage_hit.connect(record_damage)
+ game.link.session_stopped.connect(damage_numbers.clear)
  update_fps_visibility()
+
+func record_damage(flags:int,target:int,amount:int):
+ damage_numbers.hit(flags,target,amount,Time.get_ticks_msec()*.001)
 
 func update_fps_visibility():
  fps_label.visible=bool(game.settings.values.show_fps)
@@ -70,6 +80,7 @@ func _draw():
   center(459,"1   Багрянец (T)       2   Лазурь (CT)       3   Автовыбор",22)
   return
  draw_server_menu()
+ draw_damage_numbers()
  if game.hp>0:draw_buffs()
  if not game.supported(game.weapon) and not game.link.ui.top():
   draw_rect(Rect2(360,80,880,48),INK)
@@ -113,6 +124,31 @@ func _draw():
  if game.weapon==29:count=""
  if game.weapon==4:count=str(maxi(0,game.reserve))
  fitted(1430,848,count,115,25,ICE,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func draw_damage_numbers():
+ var now=Time.get_ticks_msec()*.001
+ damage_numbers.expire(now)
+ var font_size=roundi(damage_numbers.SIZE*DAMAGE_SCALE)
+ var tail_size=roundi(font_size*.7)
+ for number in damage_numbers.numbers:
+  var placement=damage_numbers.place(number,now)
+  if placement.z<=0.:continue
+  var center_point=Vector2(800,450)+Vector2(placement.x,placement.y)*DAMAGE_SCALE
+  var main=("−%d" if number.down else "%d")%number.total
+  var tail=" ×%d"%number.count if number.is_grenade and number.count>1 else ""
+  var main_width=sans.get_string_size(main,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+  var tail_width=sans.get_string_size(tail,HORIZONTAL_ALIGNMENT_LEFT,-1,tail_size).x
+  var left=floorf(center_point.x-(main_width+tail_width)*.5)
+  var tint=DAMAGE_ON_ME if number.down else DAMAGE_MINE
+  draw_damage_text(left,center_point.y,main,font_size,tint,placement.z)
+  if tail:
+   draw_damage_text(left+main_width,center_point.y+font_size*.06,tail,tail_size,DAMAGE_GRENADE_COUNT,placement.z)
+
+func draw_damage_text(x:float,y:float,value:String,font_size:int,tint:Color,alpha:float):
+ var origin=Vector2(x,floorf(y+(sans.get_ascent(font_size)-sans.get_descent(font_size))*.5))
+ tint.a=alpha
+ draw_string_outline(sans,origin,value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,2,Color(0,0,0,alpha))
+ draw_string(sans,origin,value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,tint)
 
 func fitted(x,y,s,w,px,c,align=HORIZONTAL_ALIGNMENT_LEFT):
  while px>14 and sans.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>w:px-=1

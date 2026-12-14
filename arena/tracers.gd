@@ -39,7 +39,7 @@ func _first_person(cam:Camera3D,weapon:int,end:Vector3,tint:Color) -> void:
     else:
         x*=1.-zoom
     var tip := cam.global_transform*Vector3(x,-.074+.023*zoom,-.425)
-    _enqueue(cam.global_position,tip,end,tint,false)
+    _enqueue(cam.global_position,tip,end,tint,false,weapon==20)
 
 func local_shot(cam:Camera3D,weapon:int,enhanced:bool) -> void:
     if weapon in [0,4,29]:return
@@ -56,6 +56,7 @@ func sync(players:Array,self_id:int) -> void:
         var id := int(row[0])
         var team := int(row[1])
         if id==self_id or id<1 or id>32 or team not in [1,2]:continue
+        if row.size()>15 and row[15]:continue
         if not row[9] or (row.size()>11 and row[11]<1.):continue
         if now-_firing.get(id,-1000)<105:
             next[id]=_firing[id]
@@ -73,7 +74,8 @@ func sync(players:Array,self_id:int) -> void:
             if f:
                 if f.dying or not f.model.visible or f.opacity<1.:continue
                 tip=f.rig.global_transform*f.rig.get_bone_global_pose(f.bone.flash).origin
-        _enqueue(shoulder,tip,tip+dir*100.,PALETTE[team],false)
+        var boosted:bool= row.size()>14 and bool(row[14])
+        _enqueue(shoulder,tip,tip+dir*100.,ENHANCED if boosted else PALETTE[team],false,boosted)
     _firing=next
 
 func _enqueue(start:Vector3,tip:Vector3,end:Vector3,tint:Color,known:bool,flare:bool=false) -> void:
@@ -144,7 +146,7 @@ func _process(dt:float) -> void:
         var a:Vector3=s.a
         var b:Vector3=s.b
         if s.flare and s.age<.06:
-            var size := .26*(1.-smoothstep(.0,.06,s.age))
+            var size := (.055 if cam.global_position.distance_squared_to(a)<.75 else .26)*(1.-smoothstep(.0,.06,s.age))
             _quad(a-cam.global_basis.y*size,a+cam.global_basis.y*size,cam.global_basis.x*size,s.tint,2.,4.)
         if t<1.6:
             # First frame always gets a luminous streak, even on a slow client.
@@ -152,6 +154,11 @@ func _process(dt:float) -> void:
             var back := clampf((t-.3)*.74,0.,.96)
             if cam.global_position.distance_squared_to(a)<.75:
                 back=pow(back,4.)
+            if s.flare and s.tint==ENHANCED:
+                var point := a.lerp(b,head)
+                var radius := clampf(cam.global_position.distance_to(point)*.013,.025,.21)
+                _quad(point-cam.global_basis.y*radius,point+cam.global_basis.y*radius,cam.global_basis.x*radius,s.tint,2.,5.*(1.-smoothstep(.72,1.3,t)))
+                _line(a.lerp(b,back),point,cam,Color("ff5217"),1.,1.-smoothstep(.5,1.6,t),4.)
             var power := 4.8 if s.flare else 2.8
             _line(a.lerp(b,back),a.lerp(b,head),cam,s.tint,0.,power*(1.-smoothstep(.7,1.6,t)),2. if s.flare else 1.)
         var after:float=s.age-s.flight*.72

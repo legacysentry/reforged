@@ -30,7 +30,12 @@ func run():
   var surface=paving if key.begins_with("road_") else mat
   assert(surface.get_shader_parameter(key) is Texture2D)
  assert(g.level.get_node("Masonry").mesh.surface_get_material(0)==mat)
- for name in ["Masonry","grass_medium_01","fern_02"]:
+ var masonry=g.level.get_node("Masonry").mesh
+ assert(masonry.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2].has(Vector2(g.level.STONE,1)))
+ var city=g.level.get_node("Skyline")
+ assert(city.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+ assert(city.mesh.get_aabb().end.y>45.)
+ for name in ["Skyline","Masonry","grass_medium_01","fern_02"]:
   var model=g.level.get_node(name)
   assert(model.mesh.get_surface_count()==1 and model.get_child_count()==0)
  var bodies=g.level.find_children("*","StaticBody3D",true,false)

@@ -64,7 +64,10 @@ LegacySentry2 в `~/code/legacysentry2`. Другой путь можно пер
 
 Сервер присылает пункты меню, цены, лимиты и доступность. При первом появлении выберите
 пистолет, затем основное оружие. В сетевом режиме есть [модели всех 16 позиций меню](screenshots/arsenal.png),
-а также бонусного пулемёта, сферы и клинка. M4A1 представлена моделью «Страж».
+а также бонусного пулемёта, сферы и клинка. В первом лице для серверного слота M4A1 используется модель M16 «Страж».
+В [демонстрации M16](screenshots/legacy-sentry-review/m16.mp4) видны движения кисти и пальцев при перезарядке и смене глушителя.
+Клавиша 4 выбирает осколочную гранату. Полёт сферы отображается по позициям из Xash3D,
+взрыв — по событию сервера. Само исчезновение гранаты из поля видимости не вызывает взрыва.
 ПКМ использует игровое состояние LegacySentry. У «Стража» и USP виден
 [глушитель](screenshots/veil.png), у Glock и Famas меняется режим, у AWP и Scout
 появляется [оптический прицел](screenshots/secondary-18.png). Для клинка доступны взмах и выпад.
@@ -82,11 +85,15 @@ Enter подтверждает, Esc закрывает ввод. Пока вы �
 взгляда, поэтому могут расходиться с фактическим попаданием. Для [турелей](screenshots/watcher-trails.png) клиент использует
 координаты серверного эффекта. След ракеты строится по её видимым позициям.
 Лучи раздатчика соединяют его с получателями из серверного сообщения `LsBuild`.
+Лазер заканчивается искрами на ближайшей преграде, включая союзников.
+Для движущихся предметов и бойцов используются приближённые границы.
+Трассер бонусного пулемёта появляется по анимации выстрела даже при полном магазине.
+Над прицелом показан нанесённый урон, снизу — полученный. Цифры берутся из `LsDmg`.
 Расчёт урона остаётся на сервере.
 
 [Скафандры обеих команд](screenshots/rangers.png) можно сравнить [вблизи](screenshots/rangers-match.png) и [на расстоянии](screenshots/rangers-distance.png). Бойцы используют скелетные анимации
-[бега](screenshots/run-phases.png) и [бокового движения](screenshots/strafe-phases.png). В руках других игроков
-и ботов виден общий «Страж». [Турели](screenshots/turrets.png) поворачиваются по командам сервера.
+[бега](screenshots/run-phases.png) и [бокового движения](screenshots/strafe-phases.png). У других игроков
+и ботов виден общий «Страж», при броске гранаты — сфера. [Турели](screenshots/turrets.png) поворачиваются по командам сервера.
 [Предметы и бонусы](screenshots/pickups.png) исчезают после подбора и возвращаются при новом появлении.
 Время действия сил видно справа. При [попадании](screenshots/hit-fx.png) боец вздрагивает, а на броне вспыхивают искры.
 В матче клиент использует серверную реакцию персонажа или эффект попадания. Если сервер
@@ -114,6 +121,8 @@ Xash3D с клиентской библиотекой LegacySentry2 обраба
 
 ```sh
 godot --headless --script arena/arena_test.gd
+godot --headless --script arena/arsenal/m16_test.gd
+godot --headless --script arena/effects_test.gd
 godot --headless --script arena/fighters_test.gd
 for test in settings front options motion portals tracers buildings placement transport secondary chat chat_input communication impacts hit combat; do
   godot --headless --script "arena/${test}_test.gd"
@@ -123,6 +132,7 @@ for test in portals buildings; do
 done
 python3 arena/native/smoke.py
 godot --headless --script arena/server_menu_test.gd
+godot --headless --script arena/damage_numbers_test.gd
 godot --headless --script arena/inventory_test.gd
 godot --headless --script arena/turrets_test.gd
 godot --headless --script arena/pickups_test.gd

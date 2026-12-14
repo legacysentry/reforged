@@ -39,11 +39,14 @@ func label():
 
 func pose(gear:Node3D,dt:float):
  if item not in [16,22]:return
+ if item==22:
+  transition=maxf(transition-dt/2.,0.)
+  return
  transition=maxf(transition-dt/.88,0.)
  var ornament=gear.get_node("Veil")
  var blend=smoothstep(.15,.83,1.-transition if enabled else transition)
  ornament.visible=blend>.001
- ornament.scale=Vector3.ONE*(.8 if item==16 else 1.)*maxf(.001,blend)
+ ornament.scale=Vector3.ONE*.8*maxf(.001,blend)
  ornament.rotation.z=(1.-blend)*TAU
  if transition>0.:
   var roll=sin(transition*PI)

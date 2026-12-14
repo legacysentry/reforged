@@ -10,6 +10,8 @@ var port=0
 var age=0.
 var actions=[]
 signal chat_chunk(kind,seq,bytes)
+signal damage_hit(flags:int,target:int,amount:int)
+signal session_stopped
 var names=[]
 
 func read_names(packet:PackedByteArray):
@@ -85,11 +87,8 @@ func poll(dt):
    bytes=fragment(bytes)
    if bytes.is_empty():continue
   elif bytes.size()>0 and bytes[0]==123:parts.clear()
-  if bytes.size()>34 and bytes[0] in [66,67,77,80,84]:
-   if bytes.slice(1,33)!=key.to_ascii_buffer():continue
-   if bytes[0]==66:read_buffs(bytes.slice(34))
-   elif bytes[0] in [67,80]:chat_chunk.emit(bytes[0],bytes[33],bytes.slice(34))
-   else:ui.chunk(bytes[0],bytes[33],bytes.slice(34))
+  if bytes.size()>34 and bytes[0] in [66,67,68,77,80,84]:
+   read_event(bytes)
    continue
   var state=JSON.parse_string(bytes.get_string_from_utf8())
   if not state is Dictionary or state.get("key")!=key:continue
@@ -108,6 +107,15 @@ func poll(dt):
  if age>45. or (age>1. and pid>0 and not OS.is_process_running(pid)):
   failed="Нет связи с LegacySentry. Проверь сборку адаптера и подключение."
  return result
+
+func read_event(bytes:PackedByteArray):
+ if bytes.size()<=34 or bytes.slice(1,33)!=key.to_ascii_buffer():return
+ match bytes[0]:
+  66:read_buffs(bytes.slice(34))
+  67,80:chat_chunk.emit(bytes[0],bytes[33],bytes.slice(34))
+  68:
+   if bytes.size()==39:damage_hit.emit(bytes[34],bytes.decode_u16(35),bytes.decode_u16(37))
+  77,84:ui.chunk(bytes[0],bytes[33],bytes.slice(34))
 
 func send_input(buttons,pitch,yaw):
  if port==0:return
@@ -137,6 +145,7 @@ func stop():
  failed=""
  idle=0.
  latest={}
+ session_stopped.emit()
 
 func read_buffs(data:PackedByteArray):
  if data.size()<2 or data[0]!=1 or data[1]>6 or data.size()!=2+9*data[1]:return

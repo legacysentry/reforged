@@ -31,7 +31,11 @@ static struct {
     int armor, weapon, clip, shots, fade;
     int count;
     const cl_entity_t *visible[MAX_CLIENTS];
-    int flash[MAX_CLIENTS], flinch[MAX_CLIENTS];
+    int flash[MAX_CLIENTS], pose[MAX_CLIENTS];
+    int grenade_count, blast_count;
+    vec3_t grenades[32], blasts[32];
+    int grenade_ids[32];
+    float scales[32];
     int impact_count;
     vec3_t impacts[32];
 } arena;
@@ -188,8 +192,8 @@ void Arena_Message( const char *name, const byte *p, int n )
 {
     if (n < 1) return;
     if (!strcmp(name, "LsBuild")) Arena_BuildingMessage(p, n);
-    // All five streams have independent sequence numbers and chunk boundaries.
-    int kind = !strcmp(name, "LsMenu") ? 'M' : !strcmp(name, "LsToast") ? 'T' :
+    // All streams have independent sequence numbers and chunk boundaries.
+    int kind = !strcmp(name, "LsDmg") && n == 5 ? 'D' : !strcmp(name, "LsMenu") ? 'M' : !strcmp(name, "LsToast") ? 'T' :
                !strcmp(name, "LsBuff") ? 'B' : !strcmp(name, "LsChat") ? 'C' :
                !strcmp(name, "LsPal") ? 'P' : 0;
     if (arena_fd >= 0 && n <= MAX_USERMSG_LENGTH && kind) {
@@ -228,6 +232,7 @@ void Arena_Message( const char *name, const byte *p, int n )
 static void Arena_Begin( void )
 {
     arena.placement[0] = 0;
+    arena.grenade_count = 0;
     arena.buildings.count = 0;
     arena.turrets.rocket_count = 0;
     if (cls.state != ca_active) Arena_ResetBuildings();
@@ -236,6 +241,15 @@ static void Arena_Begin( void )
 }
 
 void Arena_Entity( const cl_entity_t *ent ) {
+    if (ent->model && ent->index > 0 && !(ent->curstate.effects & EF_NODRAW) &&
+        ent->curstate.movetype == MOVETYPE_BOUNCE && arena.grenade_count < 32 &&
+        !strcmp(ent->model->name, "models/w_hegrenade.mdl")) {
+        for (int i=0; i<3; ++i)
+            if (!isfinite(ent->origin[i]) || fabsf(ent->origin[i]) > 65536.f) return;
+        arena.grenade_ids[arena.grenade_count] = ent->index;
+        VectorCopy(ent->origin, arena.grenades[arena.grenade_count]);
+        arena.grenade_count++;
+    }
     Arena_AddTurret(&arena.turrets, ent);
     Arena_AddPickup(&arena.pickups, ent);
     Arena_AddPortal(&arena.portals, ent);
@@ -261,6 +275,17 @@ void Arena_Ghost(const cl_entity_t *e)
     }
 }
 
+// Temporary effects arrive before Arena_Begin. Drain them once per sent frame.
+void Arena_Blast(const float *point, float scale)
+{
+    if (arena.blast_count >= 32 || scale <= 0) return;
+    for (int i=0; i<3; ++i)
+        if (!isfinite(point[i]) || fabsf(point[i]) > 65536.f) return;
+    arena.scales[arena.blast_count] = scale;
+    VectorCopy(point, arena.blasts[arena.blast_count]);
+    arena.blast_count++;
+}
+
 void Arena_Impact(const float *point)
 {
     if (arena.impact_count>=32) return;
@@ -269,11 +294,11 @@ void Arena_Impact(const float *point)
     memcpy(arena.impacts[arena.impact_count++], point, sizeof(vec3_t));
 }
 
-void Arena_Player( const cl_entity_t *ent, int flinch )
+void Arena_Player( const cl_entity_t *ent, int pose )
 {
     if (ent->index < 1 || ent->index > MAX_CLIENTS || ent->index == cl.playernum+1 ||
         arena.count == MAX_CLIENTS || ent->curstate.effects & EF_NODRAW) return;
-    arena.flinch[arena.count] = flinch;
+    arena.pose[arena.count] = pose;
     arena.flash[arena.count] = !!(ent->curstate.effects & EF_MUZZLEFLASH);
     arena.visible[arena.count++] = ent;
 }
@@ -378,17 +403,34 @@ static void Arena_Send( void )
         used += snprintf(frame+used, sizeof(frame)-used, "%s[%.2f,%.2f,%.2f]", i ? "," : "", p[0],p[1],p[2]);
     }
     if (used < 0 || used >= sizeof(frame)) return;
+    int blasts = arena.blast_count;
+    arena.blast_count = 0;
+    used += snprintf(frame+used, sizeof(frame)-used, "],\"blasts\":[");
+    for (int i=0; active && i<blasts; ++i) {
+        const float *p = arena.blasts[i];
+        if (used < 0 || used >= sizeof(frame)) return;
+        used += snprintf(frame+used, sizeof(frame)-used, "%s[%.2f,%.2f,%.2f,%.1f]", i ? "," : "", p[0],p[1],p[2],arena.scales[i]);
+    }
+    if (used < 0 || used >= sizeof(frame)) return;
+    used += snprintf(frame+used, sizeof(frame)-used, "],\"grenades\":[");
+    for (int i=0; active && i<arena.grenade_count; ++i) {
+        const float *p = arena.grenades[i];
+        if (used < 0 || used >= sizeof(frame)) return;
+        used += snprintf(frame+used, sizeof(frame)-used, "%s[%d,%.2f,%.2f,%.2f]", i ? "," : "", arena.grenade_ids[i],p[0],p[1],p[2]);
+    }
+    if (used < 0 || used >= sizeof(frame)) return;
     used += snprintf(frame+used, sizeof(frame)-used, "],\"players\":[");
     for (int i = 0; active && i < arena.count; i++) {
         const cl_entity_t *e = arena.visible[i];
         if (used < 0 || used >= sizeof(frame)) return;
-        used += snprintf(frame+used, sizeof(frame)-used, "%s[%d,%d,%.3f,%.3f,%.3f,%.3f,%d,%d,%.2f,%s,%.2f,%.4f,%d,%.4f]",
+        used += snprintf(frame+used, sizeof(frame)-used, "%s[%d,%d,%.3f,%.3f,%.3f,%.3f,%d,%d,%.2f,%s,%.2f,%.4f,%d,%.4f,%d,%d]",
             i ? "," : "", e->index, arena.teams[e->index], e->origin[0], e->origin[1],
             e->origin[2], e->angles[YAW], e->curstate.usehull == 1,
             e->curstate.sequence, (double)e->curstate.frame, BOOLSTR(arena.flash[i]),
             bound(-89.f, -3.f * remainderf(e->curstate.angles[PITCH], 360.f), 89.f),
             e->curstate.rendermode == kRenderTransTexture ? e->curstate.renderamt / 255.0 : 1.0,
-            arena.flinch[i], e->curstate.animtime);
+            arena.pose[i] <= 2 ? arena.pose[i] : 0, e->curstate.animtime,
+            e->curstate.fuser2 >= .5f, arena.pose[i] >= 3 ? arena.pose[i]-2 : 0);
     }
     if (used < 0 || used >= sizeof(frame)) return;
     size_t filled = Arena_AppendPickups(frame, sizeof(frame)-37144, used, active ? &arena.pickups : NULL);

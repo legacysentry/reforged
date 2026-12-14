@@ -10,3 +10,9 @@ float roof_cover(vec3 p) {
 float sky_light(float cover) {
 	return 1. - .61 * cover;
 }
+
+// Restrict this extra occlusion to the level. Characters and first-person
+// models retain their fill light even at the back of a covered passage.
+float masonry_light(float cover) {
+	return sky_light(cover) * (1. - .12 * cover);
+}

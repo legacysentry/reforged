@@ -7,6 +7,7 @@ const STAY=8
 const DANGER=64
 const BACK=128
 const FIELDS=["label","right","desc","state","image","share","chips","close"]
+enum Selection {NONE, ACCEPTED, UNAVAILABLE}
 var menus={}
 var serial={}
 var partial={}
@@ -192,34 +193,38 @@ func page(m):
 
 func choose(digit,actions):
  var m=top()
- if not m:return false
+ if not m:return Selection.NONE
  if m.flags&4:
   digit=0
   m.path.resize(1)
  if digit==0:
-  if m.view==3:return true
+  if m.view==3:return Selection.UNAVAILABLE
   if m.path.size()>1:m.path.pop_back()
   else:
    actions.append([13,m.id,0,0])
    menus.erase(m.id)
-  return true
- if m.view==2 and not m.flags&2:return true
+  return Selection.ACCEPTED
+ if m.view==2 and not m.flags&2:return Selection.UNAVAILABLE
  var pg=page(m)
  if pg.pages>1:
   if digit==pg.next:
-   m.path[-1][1]=(pg.number+1)%pg.pages if m.view==2 else mini(pg.number+1,pg.pages-1)
-   return true
+   if m.view!=2 and pg.number==pg.pages-1:return Selection.UNAVAILABLE
+   m.path[-1][1]=(pg.number+1)%pg.pages
+   return Selection.ACCEPTED
   if digit==8 and m.view!=2:
-   m.path[-1][1]=maxi(0,pg.number-1)
-   return true
+   if pg.number==0:return Selection.UNAVAILABLE
+   m.path[-1][1]=pg.number-1
+   return Selection.ACCEPTED
  for row in pg.rows:
   if row[0]!=digit:continue
   var n=row[1]
-  if n.state&DISABLED:actions.append([12,m.id,m.rev,n.id])
-  elif n.state&BACK:choose(0,actions)
+  if n.state&DISABLED:
+   actions.append([12,m.id,m.rev,n.id])
+   return Selection.UNAVAILABLE
+  elif n.state&BACK:return choose(0,actions)
   elif n.kind==1:m.path.append([n.id,0])
   else:
    actions.append([11,m.id,m.rev,n.id])
    if not n.state&STAY:menus.erase(m.id)
-  break
- return true
+  return Selection.ACCEPTED
+ return Selection.UNAVAILABLE

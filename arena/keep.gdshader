@@ -69,7 +69,9 @@ void fragment() {
 		vec3 rock=texture(wall_diff,uv).rgb;
 		col*=mix(vec3(1.),rock*vec3(1.95,2.65,3.55),.86);
 		col=mix(col,col*vec3(.29,.64,.18),moss*.84);
-		col*=.29+.57*fill;
+		// Quoins have physical joints and a warmer, freshly cut face.
+		col*=mix(vec3(.29+.57*fill),vec3(1.,.92,.8),UV2.y);
+		h*=1.-UV2.y;
 		vec2 arm=texture(wall_arm,uv).rg;
 		occlusion=arm.r;
 		rough=arm.g;
@@ -178,7 +180,8 @@ void fragment() {
 	if (joinery) grad /= 1. + 1.8*length(grad);
 	NORMAL=normalize(NORMAL+detail-clamp(grad,vec3(-.84),vec3(.84)));
 	float cover=roof_cover(world+face*.28);
-	AO=occlusion*sky_light(cover);
+	AO=occlusion*masonry_light(cover);
+	AO_LIGHT_AFFECT=.38*cover;
 	metal*=1.-.35*cover;
 	SPECULAR=specular*(1.-.3*cover);
 	ALBEDO=(kind==1 || kind==9) ? col : col*(.52+.58*chip.b+.38*grain.b);

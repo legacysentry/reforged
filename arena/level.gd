@@ -222,19 +222,6 @@ func _battlement(center: Vector3,n: Vector3,y: float,width: float) -> void:
 		var h := 1.65 if _crowns.size()%5==0 else .7
 		_profile(p,[Vector2(.44,0),Vector2(.38,.12),Vector2(.33,h),Vector2(.39,h+.06),Vector2(.39,h+.13),Vector2(.22,h+.26),Vector2(0,h*1.72)],8,STONE)
 
-# Distant cathedral spires frame the playable courtyard beyond the world bounds.
-func _skyline(bounds: AABB) -> void:
-	var center := bounds.get_center()
-	var radius := bounds.size.length()*.54
-	for i in 18:
-		var az := i*TAU/18.0
-		var h := 12.0+9.0*sin(i*3.47)
-		var base := center+Vector3(cos(az),0,sin(az))*radius
-		_profile(base,[Vector2(5,-16),Vector2(4.5,h),Vector2(5,h+.7),Vector2(5,h+2),Vector2(4,h+2),Vector2(1.4,h+9),Vector2(.6,h+10),Vector2(0,h+15)],12,STONE)
-		for j in 6:
-			var p := base+Vector3(cos(j*TAU/6)*4.7,h,sin(j*TAU/6)*4.7)
-			_profile(p,[Vector2(1.15,-7),Vector2(1.32,2),Vector2(1.5,2.4),Vector2(1.5,3),Vector2(0,8)],8,STONE)
-
 func _torch(p: Vector3,wall: Vector3) -> void:
 	torches.append(p)
 	_profile(p,[Vector2(0,-.8),Vector2(.07,-.63),Vector2(.048,-.36),Vector2(.19,-.18),Vector2(.16,-.16),Vector2(.21,-.03),Vector2(.21,0),Vector2(0,.01)],10,IRON)
@@ -276,7 +263,7 @@ func load_map(path: String) -> bool:
 			if not _face(j*20): return false
 	if _collision.is_empty(): return false
 	shelter.bake()
-	_skyline(bounds)
+	preload("res://arena/skyline.gd").new().build(self,bounds)
 	for i in range(0,_candidates.size(),2):
 		var p := _candidates[i]
 		var n := _candidates[i+1]

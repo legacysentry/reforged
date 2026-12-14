@@ -65,6 +65,9 @@ class Fighter:
     var duck := 0.0
     var stance := 0.0
     var centered_pose := false
+    var grenade := 0
+    var throw_age := 0.
+    var orb: BoneAttachment3D
     var stride := 0.0
     var gait := 0.0
     var pace := 0.
@@ -166,6 +169,7 @@ class Fighter:
         var shock:=reaction(dt)
         var rock:=shock*bend_hit
         var roll:=shock*side_hit
+        if orb:orb.visible=not dying and opacity>=1. and (grenade==1 or (grenade==2 and throw_age<.10))
         if dying:
             var fall:=smoothstep(.0,.68,age)
             var drop:=smoothstep(.0,.38,age)
@@ -241,6 +245,14 @@ class Fighter:
         part("upper-1",-.085*kick)
         part("lower1",-.02*kick)
         part("lower-1",-.028*kick)
+        rig.set_bone_pose_scale(bone.sentinel,Vector3.ONE*(.001 if grenade else 1.))
+        if grenade:
+            throw_age+=dt
+            var windup:=1.-smoothstep(.0,.17,throw_age) if grenade==2 else .65
+            var follow:=smoothstep(.08,.38,throw_age) if grenade==2 else 0.
+            part("upper-1",-.8*windup+.52*follow,-.31*windup)
+            part("lower-1",-.64*windup+.36*follow)
+            part("upper1",.43,.22)
         rig.set_bone_pose_position(bone.sentinel,Vector3(-.10,.024,.18-.031*kick))
         rig.set_bone_pose_scale(bone.flash,Vector3.ONE*(maxf(.001,1.-smoothstep(.02,.076,shot)) if opacity==1. else .001))
 
@@ -336,7 +348,19 @@ func sync(players: Array, self_id: int, _my_team: int, _delta: float) -> void:
         if f.dying:
             continue
         f.visibility(clampf(row[11],0.,1.) if row.size()>11 else 1.)
-        var firing: bool = row.size() > 9 and bool(row[9])
+        var grenade:=int(row[15]) if row.size()>15 else 0
+        if grenade!=f.grenade:
+            f.grenade=grenade
+            f.throw_age=0.
+            if grenade and not f.orb:
+                f.orb=BoneAttachment3D.new()
+                f.rig.add_child(f.orb)
+                f.orb.bone_name="lower-1"
+                var orb=get_parent().grenades.template.duplicate()
+                f.orb.add_child(orb)
+                orb.position=Vector3(.16,.18,.18)-orb.get_aabb().get_center()
+                orb.show()
+        var firing: bool = not grenade and row.size() > 9 and bool(row[9])
         if firing and not f.attack and f.shot>.064:f.shot=0.
         f.attack=firing
         f.inclination=deg_to_rad(clampf(row[10],-64.,64.)) if row.size()>10 else 0.

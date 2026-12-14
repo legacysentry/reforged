@@ -130,7 +130,8 @@ void fragment(){
 		}
 	}
 	if (embedded) {
-		AO *= sky_light(cover);
+		AO *= masonry_light(cover);
+		AO_LIGHT_AFFECT = .38*cover;
 		// Sheltered cobbles stay dry even at grazing angles.
 		rough = mix(rough, max(rough, .78), cover);
 		SPECULAR = mix(.5, .25, cover);

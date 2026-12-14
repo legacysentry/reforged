@@ -18,6 +18,7 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             frame = json.loads(data)
             assert frame.pop("key") == key and addr[0] == "127.0.0.1"
             assert frame["impacts"] == [] and frame["placement"] == [] and frame["buildings"] == [] and frame["portals"] == [] and frame["turrets"] == [] and frame["pickups"] == []
+            assert frame["grenades"] == [] and frame["blasts"] == []
             assert frame["weapon_state"] == 0 and frame["fov"] == 90
             assert frame["state"] == 0 and not frame["active"]
             action = 9 if i == 9 else 0

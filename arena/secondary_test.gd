@@ -43,7 +43,12 @@ func run():
   s.weapon_state=0
   s.fov=90
   g.receive(s.duplicate(),.016)
-  g._process(1.)
+  if id==22:
+   g._process(.72)
+   assert(g.gear.get_node("Veil").visible and g.gear.get_node("Veil").scale.is_equal_approx(Vector3.ONE))
+   assert(g.secondary.transition>0.)
+   g._process(1.3)
+  else:g._process(1.)
   assert(is_equal_approx(g.cam.fov,69.) and not g.secondary.enabled)
   if id in [16,22]:assert(not g.gear.get_node("Veil").visible)
  g.set_menu(true)

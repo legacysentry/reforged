@@ -16,6 +16,7 @@ var portals=preload("res://arena/portals.gd").new()
 var impacts=preload("res://arena/impacts.gd").new()
 var tracers=preload("res://arena/tracers.gd").new()
 var trace_pending=false
+var grenades=preload("res://arena/grenades.gd").new()
 var pickups=preload("res://arena/pickups.gd").new()
 var turrets=preload("res://arena/turrets.gd").new()
 var cam=Camera3D.new()
@@ -24,6 +25,7 @@ var front=preload("res://arena/front.gd").new()
 var hud=preload("res://arena/hud.gd").new()
 var arsenal=preload("res://arena/arsenal.gd").new()
 var gear
+var m16=preload("res://arena/arsenal/m16.gd").new()
 var secondary=preload("res://arena/secondary.gd").new()
 var blade=preload("res://arena/blade.gd").new()
 var jump_edges=[]
@@ -74,6 +76,7 @@ func _ready():
  add_child(buildings)
  add_child(placement)
  add_child(tracers)
+ add_child(grenades)
  add_child(cam)
  cam.near=.023
  cam.far=240
@@ -84,6 +87,8 @@ func _ready():
  var root=OS.get_environment("LS2_ROOT")
  if root.is_empty():root=OS.get_environment("HOME")+"/code/legacysentry2"
  valid=level.load_map(root+"/client/game/cstrike/maps/"+MAP+".bsp") and not level.spawns_ct.is_empty()
+ if valid:
+  for finish in finishes.values():level.shelter.bind_material(finish)
  if not valid:status="Нет карты de_dust2_2x2.bsp в клиенте LegacySentry2. Проверь LS2_ROOT."
  overview()
  var layer=CanvasLayer.new()
@@ -119,7 +124,9 @@ func supported(id):
 func equip(id):
  if held_id==id:return
  if gear:gear.hide()
+ m16.reset()
  blade.reset()
+ grenades.play(0)
  held_id=id
  equip_time=.23
  kick=0.
@@ -130,11 +137,23 @@ func equip(id):
   var model=arsenal.create(id)
   cam.add_child(model)
   model.scale=Vector3.ONE*.38
-  finish_model(model)
+  finish_model(model,id==22)
+  if id==22:
+   # Soft reflected light for the view model only. No fog or level lighting.
+   var fill=DirectionalLight3D.new()
+   fill.sky_mode=DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+   fill.light_cull_mask=2
+   fill.light_indirect_energy=0.
+   fill.light_volumetric_fog_energy=0.
+   fill.light_specular=.28
+   fill.light_energy=2.15
+   fill.rotation=Vector3(-.72,-.74,0.)
+   model.add_child(fill)
   for part in model.find_children("*","MeshInstance3D"):
    part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
    part.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
    part.set_instance_shader_parameter("first_person",valid)
+   if id==22:part.layers=3
   model.hide()
   models[id]=model
  gear=models[id]
@@ -206,6 +225,7 @@ func disconnect_session():
  placement.clear()
  impacts.clear()
  tracers.clear()
+ grenades.clear()
  trace_pending=false
  mode=0
  gear.hide()
@@ -309,10 +329,10 @@ func _unhandled_input(ev):
     return
    if link.ui.top():
     if code==KEY_ESCAPE and link.ui.top().view!=3:
-     link.ui.choose(0,link.actions)
+     choose_server_menu(0)
      return
     if code>=KEY_0 and code<=KEY_9:
-     link.ui.choose(code-KEY_0,link.actions)
+     choose_server_menu(code-KEY_0)
      return
   if code==KEY_ESCAPE:
    if mode:set_menu(not menu)
@@ -324,6 +344,7 @@ func _unhandled_input(ev):
    var keys={KEY_1:1,KEY_2:2,KEY_3:3,KEY_5:5} if joining else {KEY_1:6,KEY_2:14,KEY_3:15,KEY_4:16,KEY_O:4,KEY_Q:19}
    var action=keys.get(code,0)
    if action:link.actions.append(action)
+   if joining and code>=KEY_0 and code<=KEY_9:menu_sound(action!=0)
  if menu:return
  if code==-2 and not (ev is InputEventKey and ev.echo):
   secondary.held=ev.pressed and hp>0 and team in [1,2] and placement.current<0 and not link.ui.top()
@@ -334,12 +355,20 @@ func _unhandled_input(ev):
    var m=link.ui.top()
    if not m:link.actions.append(17 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 18)
    elif m.view<2 and link.ui.page(m).pages>1:
-    link.ui.choose(8 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 9,link.actions)
+    choose_server_menu(8 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 9)
    return
  if ev is InputEventMouseMotion:
   var sens=.118*secondary.zoom*settings.values.sensitivity*.01
   yaw=wrapf(yaw-ev.screen_relative.x*sens,-180.,180.)
   pitch=clampf(pitch+ev.screen_relative.y*sens,-88.,88.)
+
+func choose_server_menu(digit):
+ match link.ui.choose(digit,link.actions):
+  link.ui.Selection.ACCEPTED:menu_sound(true)
+  link.ui.Selection.UNAVAILABLE:menu_sound(false)
+
+func menu_sound(accepted):
+ sound("confirm" if accepted else "fall",-12.)
 
 func get_buttons():
  if chat.is_open():return 0
@@ -370,7 +399,12 @@ func receive(s,dt):
  var death_id=int(s.last_victim) if s.get("death_seq",0)!=last_frame.get("death_seq",0) else 0
  if death_id:fighters.die(death_id)
  if s.hp<hp and not spawn:damage=.45
- if s.clip<clip and s.clip>=0 and weapon==int(s.weapon) and weapon not in [0,4,29] and not spawn:
+ var animated=s.get("anim_id",0)!=last_frame.get("anim_id",0)
+ # The bonus replenishes the magazine immediately. Count the view event once,
+ # even when the same snapshot also contains a clip change.
+ var fired=s.clip<clip and s.clip>=0
+ if weapon==20 and s.has("anim_id"):fired=animated and int(s.anim) in [1,2]
+ if fired and weapon==int(s.weapon) and weapon not in [0,4,29] and not spawn and not s.dead:
   effect()
   trace_pending=true
  if s.clip>clip or not s.reloading:reload_time=0.
@@ -388,7 +422,9 @@ func receive(s,dt):
   jumping=false
   jump_edges.clear()
   blade.reset()
- elif weapon==29 and s.get("anim_id",0)!=last_frame.get("anim_id",0):
+ elif weapon==4 and animated:
+  grenades.play(int(s.anim))
+ elif weapon==29 and animated:
   blade.play(int(s.anim))
  clip=int(s.clip)
  reserve=int(s.ammo)
@@ -404,6 +440,7 @@ func receive(s,dt):
  tracers.sync(s.players,int(s.id))
  turrets.sync(s.get("turrets",[]),s.get("rockets",[]))
  pickups.sync(s.get("pickups",[]))
+ grenades.sync(s.get("grenades",[]),s.get("blasts",[]))
  last_frame=s
 
 func _process(dt):
@@ -420,7 +457,7 @@ func _process(dt):
   buttons=read_move()
   link.send_input(buttons,pitch,yaw)
   reload_time=maxf(0,reload_time-dt)
-  if last_frame.get("reloading",false) and reload_time<=0:reload_time=1.45
+  if weapon!=22 and last_frame.get("reloading",false) and reload_time<=0:reload_time=1.45
   if last_frame.is_empty():return
  jump_hint=maxf(0.,jump_hint-dt)
  var moving=bool(buttons&(8|16|512|1024))
@@ -441,8 +478,10 @@ func _process(dt):
  var sway=(1.-ads)*(.014 if moving else .002)
  gear.position=.38*(Vector3(0. if weapon==10 else .208,-.259,0).lerp(Vector3(0,-.16,-.19),ads)+Vector3(sway*sin(phase*.5),sway*sin(phase)-.15*arc,.04*kick))
  gear.rotation=Vector3(kick*.05-arc*.22,0,-.67*arc)
+ if weapon==4:grenades.pose(gear,dt)
  if weapon==29:blade.apply(gear,dt)
  secondary.pose(gear,dt)
+ if weapon==22:m16.pose(gear,dt,hp>0 and last_frame.get("reloading",false),kick,equip_time/.23,phase,secondary.transition,secondary.enabled)
  flash.light_energy=kick*kick*(.15 if secondary.enabled and weapon in [16,22] else 1.6)
 
 func effect():
@@ -496,21 +535,23 @@ func lighting():
  grain.material=mat
  dust.mesh=grain
 
-func finish_model(ob):
+func finish_model(ob,m16_model=false):
  for part in ob.find_children("*","MeshInstance3D"):
   for idx in part.mesh.get_surface_count():
    var source=part.mesh.surface_get_material(idx)
    if !source:continue
    var key=source.resource_name.right(1)
    var kind={"M":1,"E":2,"F":3}.get(key,0)
-   if !finishes.has(kind):
+   var detailed=m16_model and kind in [0,1]
+   var material_id=kind+4 if detailed else kind
+   if !finishes.has(material_id):
     var finish=ShaderMaterial.new()
-    finish.shader=preload("res://relic.gdshader")
+    finish.shader=preload("res://arena/arsenal/m16.gdshader") if detailed else preload("res://relic.gdshader")
     finish.set_shader_parameter("wear",preload("res://wear.png"))
     finish.set_shader_parameter("surface_type",kind)
     if valid:level.shelter.bind_material(finish)
-    finishes[kind]=finish
-   part.set_surface_override_material(idx,finishes[kind])
+    finishes[material_id]=finish
+   part.set_surface_override_material(idx,finishes[material_id])
 
 func sound(id,db):
  if muted or DisplayServer.get_name()=="headless":return
@@ -551,3 +592,4 @@ func sparks(p,c,count,life,loop=false,smoke=false,spread=0.):
  add_child(fx)
  fx.position=p
  fx.emitting=true
+ return fx

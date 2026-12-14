@@ -45,10 +45,13 @@ func setup(parent):
   button.add_child(ornament_layer)
   ornament_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
   ornament_layer.draw.connect(button_detail.bind(id,ornament_layer))
+ for id in ["start","resolution","prev","next"]:
+  var control=(menu if id=="start" else form).get_element_by_id(id)
+  control.gui_input.connect(disabled_input.bind(control))
  for id in game.settings.DEFAULTS:
   var ctrl=form.get_element_by_id(id)
   if ctrl is OptionButton:
-   ctrl.item_selected.connect(select_value.bind(id))
+   ctrl.item_selected.connect(choose_value.bind(id))
    ctrl.add_theme_constant_override("arrow_margin",14)
    for state in ["normal","hover","pressed","disabled","focus"]:
     var box=ctrl.get_theme_stylebox(state).duplicate()
@@ -147,10 +150,13 @@ func _process(dt):
 
 func action(id):
  if not ready_ui or binding:return
+ var accepted=true
  match id:
   "start":
    if game.mode:game.set_menu(false)
-   else:game.join_server()
+   else:
+    game.join_server()
+    accepted=game.mode==game.ONLINE
   "leave":
    if game.mode==game.ONLINE:game.disconnect_session()
   "exit":game.close_game()
@@ -161,7 +167,8 @@ func action(id):
    show_tab("video")
   "cancel":back()
   "apply":
-   if game.settings.commit(values,binds):back()
+   accepted=game.settings.commit(values,binds)
+   if accepted:back()
    else:hint="Не удалось сохранить настройки"
   "reset":
    values=game.settings.DEFAULTS.duplicate()
@@ -177,6 +184,11 @@ func action(id):
     binding=game.settings.KEYS.keys()[page*COUNT+int(id.substr(4))]
     hint="Нажмите клавишу или кнопку мыши. Esc отменяет назначение."
     show_keys()
+ game.menu_sound(accepted)
+
+func disabled_input(ev,control):
+ if control.disabled and ev is InputEventMouseButton and ev.pressed and ev.button_index==MOUSE_BUTTON_LEFT:
+  game.menu_sound(false)
 
 func sample_effect(changed):
  if not changed or game.muted:return
@@ -214,6 +226,10 @@ func select_value(index,id):
  values[id]=index
  if id=="window":form.get_element_by_id("resolution").disabled=index==1
 
+func choose_value(index,id):
+ select_value(index,id)
+ game.menu_sound(true)
+
 func change_value(value,id):
  values[id]=int(value)
  if id=="music" and tab=="sound":
@@ -244,8 +260,13 @@ func handle(ev):
    binding=""
    hint=""
    show_keys()
-  elif tab:back()
-  elif game.mode:game.set_menu(false)
+   game.menu_sound(true)
+  elif tab:
+   back()
+   game.menu_sound(true)
+  elif game.mode:
+   game.set_menu(false)
+   game.menu_sound(true)
   return true
  if binding:
   if (ev is InputEventKey or ev is InputEventMouseButton) and ev.pressed:
@@ -256,10 +277,13 @@ func handle(ev):
     hint=""
     show_keys()
    else:hint="Клавиша недоступна. Выберите другую или нажмите Esc."
+   game.menu_sound(code!=0)
   return true
  if tab=="keys" and ev is InputEventMouseButton and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+  var previous_page=page
   page+=1 if ev.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
   show_keys()
+  game.menu_sound(page!=previous_page)
   return true
  return false
 
@@ -342,7 +366,6 @@ func _draw():
   draw_circle(p,1.3,light,true,-1.,true)
   light.a*=.16
   draw_circle(p,4.,light,true,-1.,true)
- text(118,129,"L E G A C Y     S E N T R Y",19,GOLD)
  text(111,229,"Legacy",82,IVORY,serif)
  text(111,313,"Sentry",82,GOLD,serif)
  ornament(118,360,420)

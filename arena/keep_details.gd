@@ -11,15 +11,20 @@ const SPRING := 5.53 + .025 * 4.3
 const SILL := 5.53 - .215 * 4.3
 
 var _windows := {}
+var _edges := {}
+var _chips := RandomNumberGenerator.new()
 var _mesh := SurfaceTool.new()
 var _frame := Transform3D.IDENTITY
 var _empty := true
 
 func _init() -> void:
 	_rng.seed = 589
+	_chips.seed = 2901
 	_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 func face(points: PackedVector3Array, normal: Vector3, uv: PackedVector2Array, kind: int) -> void:
+	if kind in [STONE,WINDOW] and absf(normal.y) < .001:
+		_edge(points,normal)
 	if kind not in [CORNICE, WINDOW] or absf(normal.y) > .001:
 		return
 	var right := UP.cross(normal)
@@ -60,6 +65,71 @@ func face(points: PackedVector3Array, normal: Vector3, uv: PackedVector2Array, k
 		var key := Transform3D(_frame.basis, center)
 		var span: Vector3 = _windows.get(key, Vector3(bottom,top,absf(scale)))
 		_windows[key] = Vector3(minf(bottom,span.x),maxf(top,span.y),span.z)
+
+# Join only paired vertical stone edges. The sign of the adjacent face's
+# normal against the first wall's interior distinguishes a return from a recess.
+func _edge(points: PackedVector3Array, normal: Vector3) -> void:
+	var center := Vector3.ZERO
+	for p in points: center += p
+	center /= points.size()
+	for i in points.size():
+		var a := points[i-1]
+		var b := points[i]
+		if a.x!=b.x or a.z!=b.z or absf(a.y-b.y)<.22: continue
+		# BSP splits the two sides at different heights. Intersect their spans.
+		var key := Vector2(a.x,a.z).snapped(Vector2.ONE*.001)
+		var lower := minf(a.y,b.y)
+		var upper := maxf(a.y,b.y)
+		if not _edges.has(key): _edges[key] = []
+		for edge: Array in _edges[key]:
+			var other: Vector3 = edge[0]
+			if absf(other.dot(normal))>.01: continue
+			var bottom := maxf(lower,edge[2])
+			var top := minf(upper,edge[3])
+			if top-bottom < .15: continue
+			var along: Vector3 = edge[1]
+			var width := minf(absf(normal.dot(along)),absf(other.dot(center-a)))
+			if width < .12: continue
+			var inward := normal.dot(along)>0.
+			var axes := Basis(normal,UP,other)
+			if axes.determinant()<0.: axes = Basis(other,UP,normal)
+			_frame = Transform3D(axes,Vector3(a.x,0,a.z))
+			_corner(bottom,top,width,inward)
+		_edges[key].append([normal,center-a,lower,upper])
+
+func _corner(bottom: float, top: float, width: float, inward: bool) -> void:
+	_empty = false
+	_mesh.set_uv2(Vector2(STONE,1))
+	# Follow the courses in keep.gdshader, alternating long and short returns.
+	for j in range(floori(bottom/.53),ceili(top/.53)):
+		var low := maxf(bottom,j*.53)+.012
+		var high := minf(top,(j+1)*.53)-.012
+		if high-low<.09: continue
+		var depth := _chips.randf_range(.032,.077)
+		var long := minf(width,_chips.randf_range(.32,.54))
+		var short := long*_chips.randf_range(.45,.72)
+		var x := short if j%2 else long
+		var z := long if j%2 else short
+		var chip := depth*_chips.randf_range(.48,1.3)
+		var rim: PackedVector2Array
+		if inward:
+			rim = [Vector2(-.006,-.006),Vector2(x,-.006),Vector2(x-chip,depth),
+				Vector2(depth*1.5,depth*1.5),Vector2(depth,z-chip),Vector2(-.006,z)]
+		else:
+			rim = [Vector2(-x,-z),Vector2(depth-chip,-z),Vector2(depth,-z+chip),
+				Vector2(depth,depth-chip),Vector2(depth-chip,depth),Vector2(-x+chip,depth),Vector2(-x,depth-chip)]
+		var base := PackedVector3Array()
+		var cap := PackedVector3Array()
+		for q in rim:
+			base.append(Vector3(q.x,low,q.y))
+			cap.append(Vector3(q.x,high-_chips.randf_range(0.,.026),q.y))
+		for k in rim.size():
+			_quad(base[k-1],cap[k-1],cap[k],base[k])
+		for k in range(2,rim.size()):
+			_mesh.set_normal(UP)
+			for p in [cap[0],cap[k-1],cap[k]]: _mesh.add_vertex(_frame*p)
+			_mesh.set_normal(-UP)
+			for p in [base[0],base[k],base[k-1]]: _mesh.add_vertex(_frame*p)
 
 # Drape small clusters down the wall from the projecting upper ledge.
 func _ivy(width: float, y: float):
@@ -143,6 +213,7 @@ func finish(parent: Node3D, mat: ShaderMaterial) -> void:
 		_frame = key
 		_window(_windows[key])
 	_windows.clear()
+	_edges.clear()
 	if _empty: return
 	_mesh.index()
 	_mesh.set_material(mat)

@@ -1,6 +1,7 @@
 extends RefCounted
 
 signal applied
+const SETTINGS_FILE="user://arena.cfg"
 const DEFAULTS={"window":0,"resolution":0,"vsync":1,"fsr":0,"msaa":1,"quality":2,"fps":0,"show_fps":0,
  "brightness":100,"music":70,"effects":100,"sensitivity":100,"invert":0,"fov":69,"crosshair":0}
 const RANGES={"window":[0,1],"resolution":[0,4],"vsync":[0,1],"fsr":[0,1],"msaa":[0,3],"quality":[0,2],
@@ -24,10 +25,14 @@ var path:String
 var last_display=Vector2i(-1,-1)
 var scaler:Node
 
-func _init(file="user://arena.cfg"):
+func _init(file=SETTINGS_FILE):
  path=file
  var config=ConfigFile.new()
- if config.load(path)!=OK:return
+ var status=config.load(path)
+ if status==ERR_FILE_NOT_FOUND and path==SETTINGS_FILE:
+  var old_dir=OS.get_user_data_dir().get_base_dir().path_join("Legacy Sentry")
+  status=config.load(old_dir.path_join(path.get_file()))
+ if status!=OK:return
  for id in DEFAULTS:
   var n=config.get_value("options",id,DEFAULTS[id])
   if n is int:values[id]=clampi(n,RANGES[id][0],RANGES[id][1])
