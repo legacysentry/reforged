@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "github-workflow": {
+      "commit": "a5bfc09db9a28d95fa8dae0d4566c98780bee166",
+      "computedHash": "9264ed11bb04c88ce2c9a5cf3656b075fee13392fa675681849effa9d9528a13",
+      "skillPath": "skills/github-workflow/SKILL.md",
+      "source": "nikitakiselev/agent-skills",
+      "sourceType": "github"
+    },
+    "writing-docs": {
+      "commit": "a5bfc09db9a28d95fa8dae0d4566c98780bee166",
+      "computedHash": "07e3adc089608a88450d63075a2d9f4612d4b85cfb235dd3bff69164fc590975",
+      "skillPath": "skills/writing-docs/SKILL.md",
+      "source": "nikitakiselev/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
