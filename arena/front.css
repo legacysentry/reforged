@@ -1,0 +1,36 @@
+button, select {
+  font-family: UI;
+  font-size: 22px;
+  color: #fcf4e3;
+  background-color: #203745;
+  border: 1px solid #638598;
+  height: 48px;
+  cursor: pointer;
+}
+button:hover, select:hover {
+  background-color: #36576b;
+  color: #ffdfa2;
+  border-color: #e8c38b;
+}
+button.primary {
+  background-color: #ebbd7c;
+  color: #17212b;
+  border: 1px solid #ffdfa2;
+}
+button.primary:hover {background-color: #f6d499; color: #090f17;}
+.actions {display: flex; flex-direction: column; gap: 12px;}
+.actions button {font-size: 25px; width: 424px; height: 64px;}
+.sheet {display: flex; flex-direction: column; gap: 24px;}
+.rows {display: flex; flex-direction: column; gap: 8px; height: 412px;}
+.row, .tabs, .pager, .footer {display: flex; flex-direction: row; align-items: center; gap: 12px;}
+.row {height: 52px;}
+.row span {font-family: UI; font-size: 22px; color: #f8f6f1; width: 462px;}
+.row select, .key {width: 350px; height: 44px;}
+.row input {width: 262px;}
+.row span.value {color: #f6cb90; width: 76px; text-align: right;}
+.tabs button {width: 197px;}
+.footer button {width: 194px;}
+#reset {margin-right: 218px;}
+.pager {justify-content: center;}
+.pager button {width: 70px; height: 42px;}
+#counter {width: 112px; text-align: center; font-size: 20px; color: #e6ca9d;}

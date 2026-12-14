@@ -9,6 +9,7 @@ render_mode cull_disabled;
 uniform vec3 heraldry : source_color;
 uniform int surface;
 instance uniform bool cloaked = false;
+instance uniform vec4 bruise = vec4(0.);
 uniform sampler2D wear : repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 local;
 void vertex() { local=VERTEX; }
@@ -32,6 +33,11 @@ void fragment() {
     if(surface==2) EMISSION+=heraldry*.4;
     if(surface==3) EMISSION=heraldry*4.2;
     if(surface==4) EMISSION=vec3(7.,4.7,1.3);
+    if(bruise.w>0.) {
+        vec3 delta=local-bruise.xyz;
+        float hot=exp(-6.*dot(delta,delta));
+        EMISSION+=vec3(1.,.31,.048)*bruise.w*(hot*2.4+.82*rim+.1);
+    }
     if(cloaked) EMISSION=vec3(0.);
 }
 """
@@ -46,6 +52,9 @@ class Fighter:
     var stance := 0.0
     var stride := 0.0
     var gait := 0.0
+    var pace := 0.
+    var turn := 0.
+    var lead := 1.
     var age := 0.0
     var dying := false
     var attack := false
@@ -59,8 +68,35 @@ class Fighter:
     var opacity := 1.
     var meshes: Array[MeshInstance3D] = []
 
+    var burst: MeshInstance3D
+    var clock:=Vector2(1.,0.)
+    var bruise:=Vector4.ZERO
+    var side_hit:=0.
+    var bend_hit:=0.
+    var helmet_hit:=0.
+
+    func stop_hit() -> void:
+        if clock.x>=.32:return
+        clock.x=1.
+        burst.hide()
+        for mesh in meshes:mesh.set_instance_shader_parameter("bruise",Vector4.ZERO)
+
+    func reaction(dt:float) -> float:
+        if clock.x>=.32:return 0.
+        if dt+clock.x>=.32:
+            stop_hit()
+            return 0.
+        clock.x+=dt
+        burst.set_instance_shader_parameter("impact_clock",clock)
+        if bruise.w>0.:
+            bruise.w=1.-smoothstep(.012,.144,clock.x)
+            for mesh in meshes:mesh.set_instance_shader_parameter("bruise",bruise)
+        var t:=clock.x
+        return smoothstep(0.,.05,t)*(1.-smoothstep(.05,.218,t))-.14*sin(smoothstep(.15,.32,t)*PI)
+
     func visibility(next:float) -> void:
         if opacity==next:return
+        if next<1.:stop_hit()
         opacity=next
         for mesh in meshes:
             mesh.visible=next>0.
@@ -71,38 +107,58 @@ class Fighter:
     func part(name:String, angle:float, roll:=0.0) -> void:
         rig.set_bone_pose_rotation(bone[name], Quaternion(Vector3.BACK,roll)*Quaternion(Vector3.RIGHT,angle))
 
-    # Position each foot on its own step arc. The two 40 cm leg bones solve
-    # the knee angle from the ankle target even during crouched strafing.
-    func leg(side: int, joints: Array, height: float) -> void:
-        var wave:=float(side)*sin(stride)
-        var up:=maxf(0.,cos(stride)*side)
-        var reach:=gait*(1.-.48*stance)
-        var lift:=(.15*up+.1*up*up)*reach+jumping*(.115+side*.08)
-        var ankle:=direction*(wave*.34*reach)
-        ankle.z+=side*(.08+.045*stance)*(1.-gait)
-        ankle.x+=side*(.048+.073*stance)
-        var drop:=maxf(.065,height-.09-lift)
-        var dist:=sqrt(ankle.length_squared()+drop*drop)
-        var bend:=acos(clampf(dist/.8,.01,1.))
-        var lateral:=atan2(ankle.x,drop)
-        var swing:=-atan2(ankle.z,sqrt(drop*drop+ankle.x*ankle.x))
-        var hip:=Quaternion(Vector3.BACK,lateral)*Quaternion(Vector3.RIGHT,swing-bend)
+    # Phase zero is heel strike. The sole travels backwards exactly as far
+    # as the actor travels forwards during support. The remaining cycle is
+    # a Hermite curve through toe-off, folded heel, knee drive and landing.
+    func leg(side:int, joints:Array, pelvis:Quaternion, center:Vector3, heading:Quaternion, cycle:float, run:float) -> void:
+        var t:=fmod(stride+(0.5 if side<0 else 0.),1.)
+        var reach:=lerpf(.72,.49,stance)
+        var support:=reach/cycle
+        var u:=clampf((t-support)/(1.-support),0.,1.)
+        var along:=.43*reach-t*cycle
+        if t>support:
+            # Match the speed of the grounded foot at both ends.
+            var flight:=cycle-reach
+            along=-.57*reach+cycle*smoothstep(0.,1.,u)-flight*u
+        var toe:=smoothstep(.59,1.,t/support)*(1.-smoothstep(.0,.48,u))
+        var heel:=1.-smoothstep(.0,.24,t/support)+smoothstep(.74,1.,u)
+        var recovery:=sin(PI*u)
+        var fold:=recovery*(1.+.38*sin(TAU*u))
+        var drive:=direction.dot(heading*Vector3.BACK)
+        var roll:=(toe*.48-heel*.115)*drive
+        var foot_angle:=roll+fold*(.4+.68*run)*drive
+        # The boot extends 20 cm ahead and 10 cm behind the ankle pivot.
+        var pivot:=maxf(.20*sin(roll),-.10*sin(roll))+.09*cos(roll)
+        var lift:=fold*(.11+.185*run)*(1.-.53*stance)
+        var spacing:=.126+.062*stance
+        var ankle:=direction*along+heading*Vector3(side*spacing,pivot+lift,0.)
+        ankle=Vector3(side*(.157+.077*stance),.09,side*(.08+.045*stance)).lerp(ankle,gait)
+        ankle=ankle.lerp(Vector3(side*.15,.22+side*.085,side*.17),jumping)
+        var thigh_origin:=center+pelvis*Vector3(side*.113,0.,0.)
+        var delta:=heading.inverse()*(ankle-thigh_origin)
+        var bend:=acos(clampf(delta.length()/.8,.01,1.))
+        var lateral:=atan2(delta.x,-delta.y)
+        var swing:=-atan2(delta.z,Vector2(delta.x,delta.y).length())
+        var hip:=heading*Quaternion(Vector3.BACK,lateral)*Quaternion(Vector3.RIGHT,swing-bend)
         var knee:=Quaternion(Vector3.RIGHT,bend*2.)
-        var foot:=Quaternion(Vector3.RIGHT,.32*up*reach+.24*jumping)
-        rig.set_bone_pose_rotation(joints[0],hip)
+        var foot:=heading*Quaternion(Vector3.RIGHT,lerpf(foot_angle*gait,.27,jumping))
+        rig.set_bone_pose_rotation(joints[0],pelvis.inverse()*hip)
         rig.set_bone_pose_rotation(joints[1],knee)
         rig.set_bone_pose_rotation(joints[2],(hip*knee).inverse()*foot)
 
     func pose(dt: float) -> void:
         age+=dt
+        var shock:=reaction(dt)
+        var rock:=shock*bend_hit
+        var roll:=shock*side_hit
         if dying:
             var fall:=smoothstep(.0,.68,age)
             var drop:=smoothstep(.0,.38,age)
             rig.set_bone_pose_scale(bone.flash,Vector3.ONE*.001)
             rig.set_bone_pose_position(bone.hips,Vector3(0,lerpf(.86-.39*stance,.2,fall),-.29*fall))
             part("hips",-fall*1.5,.15*fall)
-            part("spine",-.3*drop+.24*fall)
-            part("helm",.31*fall)
+            part("spine",-.3*drop+.24*fall+rock,roll)
+            part("helm",.31*fall+rock*helmet_hit)
             part("aim",.45*fall,.64*fall)
             for chain in legs:
                 rig.set_bone_pose_rotation(chain[0],Quaternion(Vector3.RIGHT,-.34*fall))
@@ -117,27 +173,53 @@ class Fighter:
         velocity.y=0.
         var speed:=velocity.length()
         var blend:=1.-exp(-dt*16.)
+        # Filter speed for stable proportions between server snapshots.
+        # Integrate actual travelled distance, so FPS does not set cadence.
+        pace=lerpf(pace,minf(speed,8.),blend)
         if speed>.05:
-            direction=direction.lerp(model.basis.inverse()*velocity.normalized(),blend)
-        gait=lerpf(gait,minf(1.,speed*.6),blend)
+            var local:=model.basis.inverse()*velocity.normalized()
+            direction=direction.lerp(local,blend if gait>.1 else 1.)
+        gait=lerpf(gait,smoothstep(.04,1.6,pace),blend)
         jumping=lerpf(jumping,clampf((absf(vertical)-1.5)*.48,0.,1.),blend)
         stance=lerpf(stance,duck,1.-exp(-dt*22.))
         pitch=lerpf(pitch,inclination,alpha)
-        stride=fmod(stride+minf(speed*.59,2.7)*TAU*dt,TAU)
+        var run:=smoothstep(1.7,5.3,pace)*(1.-stance)
+        var cycle:=clampf(.96+.37*pace,1.45,3.55)*(1.-.32*stance)
+        stride=fmod(stride+speed*dt/cycle*(1.-jumping),1.)
         shot+=dt
         if attack and shot>=.105:shot=0.
         var kick:=(1.-smoothstep(.0,.104,shot))
-        var bob:=.031*gait*absf(cos(stride))+.004*sin(age*3.)
-        var height:=.869-.395*stance-.116*gait+bob
-        rig.set_bone_pose_position(bone.hips,Vector3(.021*gait*sin(stride),height,-.099*stance))
-        leg(-1,legs[0],height)
-        leg(1,legs[1],height)
-        var lean:=.075+.16*gait+.36*stance+pitch*.28-.07*kick
-        var sway:=.046*gait*cos(stride)
-        part("spine",lean,sway)
-        part("veil",gait*.55+.21*stance)
-        part("helm",pitch*.72-lean*.74,-sway*.8)
-        part("aim",pitch-lean+.038*gait*sin(stride)-.078*kick,-sway*.72)
+        var phase:=stride*TAU
+        var weight:=gait*(1.-jumping)
+        var plant:=cos(phase-PI*.25)*weight
+        var spring:=cos(phase*2.-TAU*.22)*weight
+        var bob:=-(.017+.033*run)*spring+.004*sin(age*3.)*(1.-weight)
+        var height:=.869-.395*stance-(.102-.022*run)*weight+bob-.065*jumping
+        var center:=Vector3(.026*plant,height-.034*shock,-.099*stance)
+        # Lead with the pelvis on a strafe. For backpedalling keep the knees
+        # pointing forwards. Hysteresis avoids reversals near a pure strafe.
+        if absf(direction.z)>.38:lead=signf(direction.z)
+        var axis:=atan2(direction.x*lead,absf(direction.z))
+        turn=lerpf(turn,clampf(axis,-1.18,1.18)*weight,blend)
+        var heading:=Quaternion(Vector3.UP,turn)
+        var twist:=-.175*cos(phase+.42)*weight*direction.z
+        var pelvis:=heading*Quaternion(Vector3.UP,twist)*Quaternion(Vector3.BACK,.05*plant)
+        rig.set_bone_pose_position(bone.hips,center)
+        rig.set_bone_pose_rotation(bone.hips,pelvis)
+        leg(-1,legs[0],pelvis,center,heading,cycle,run)
+        leg(1,legs[1],pelvis,center,heading,cycle,run)
+        # Counter-rotate at the waist. Both hands follow the same shoulder
+        # frame as the prop, while the helmet stabilises the line of sight.
+        var lean:=.075+(.12+.09*run)*gait*direction.z+.36*stance+pitch*.28-.07*kick+.027*spring
+        lean+=rock
+        var sway:=-.054*plant-.15*gait*direction.x+roll
+        var chest:=Quaternion(Vector3.UP,turn*.19-twist*.54+roll*.68)*Quaternion(Vector3.BACK,sway)*Quaternion(Vector3.RIGHT,lean)
+        rig.set_bone_pose_rotation(bone.spine,pelvis.inverse()*chest)
+        part("veil",gait*(.57+.11*sin(phase*2.))+.21*stance,.14*plant)
+        var head:=Quaternion(Vector3.BACK,.19*sway+roll*.86)*Quaternion(Vector3.RIGHT,pitch*.78+.12*lean+rock*helmet_hit)
+        rig.set_bone_pose_rotation(bone.helm,chest.inverse()*head)
+        var aim:=Quaternion(Vector3.UP,-twist*.27)*Quaternion(Vector3.BACK,.33*sway+.58*roll)*Quaternion(Vector3.RIGHT,pitch+.036*spring-.078*kick+rock*.74)
+        rig.set_bone_pose_rotation(bone.aim,chest.inverse()*aim)
         part("upper1",-.068*kick)
         part("upper-1",-.085*kick)
         part("lower1",-.02*kick)
@@ -146,6 +228,46 @@ class Fighter:
         rig.set_bone_pose_scale(bone.flash,Vector3.ONE*(maxf(.001,1.-smoothstep(.02,.076,shot)) if opacity==1. else .001))
 
 var actors := {}
+var _hit_mesh: ImmediateMesh
+
+func _make_burst(parent:Node3D) -> MeshInstance3D:
+    if not _hit_mesh:
+        _hit_mesh=ImmediateMesh.new()
+        var material:=ShaderMaterial.new()
+        material.shader=preload("res://arena/hit.gdshader")
+        _hit_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,material)
+        for i in 25:
+            _hit_mesh.surface_set_uv2(Vector2(i,0))
+            for j in [0,1,2,2,1,3]:
+                var uv:=Vector2(j>>1,j&1)
+                _hit_mesh.surface_set_uv(uv)
+                _hit_mesh.surface_add_vertex(Vector3(uv.x-.5,uv.y-.5,0))
+        _hit_mesh.surface_end()
+    var burst:=MeshInstance3D.new()
+    burst.mesh=_hit_mesh
+    burst.top_level=true
+    burst.extra_cull_margin=2.
+    burst.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    burst.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+    parent.add_child(burst)
+    return burst
+
+func hit(id:int,point:Vector3) -> void:
+    var f:Fighter=actors.get(id)
+    if not f or f.opacity<1. or not f.model.visible or not point.is_finite():return
+    if f.dying and f.age>.1:return
+    var local:=f.model.to_local(point)
+    if local.y<-.4 or local.y>2.55 or Vector2(local.x,local.z).length()>1.4:return
+    if not f.burst:f.burst=_make_burst(f.model)
+    f.burst.global_position=point
+    f.burst.show()
+    f.clock=Vector2(0.,fmod(f.clock.y+2.39996,TAU))
+    f.bruise=Vector4(local.x,local.y,local.z,1.)
+    f.side_hit=clampf(local.x*.64,-.22,.22)
+    f.bend_hit=-.21*clampf(local.z*4.,-1.,1.) if absf(local.z)>.1 else -.16
+    f.helmet_hit=.85+.95*smoothstep(1.37,1.58,local.y+.395*f.stance)
+    f.reaction(0.)
+
 var _materials := {}
 var _shader := Shader.new()
 
@@ -205,8 +327,13 @@ func sync(players: Array, self_id: int, _my_team: int, _delta: float) -> void:
         # Both GLBs face +Z in their rest pose.
         f.yaw = PI * 0.5 + deg_to_rad(row[5])
         if not f.model.visible or f.age == 0.0 or f.target.distance_to(f.model.position) > 3.5:
+            f.stop_hit()
             f.model.position = f.target
             f.model.rotation.y = f.yaw
+            f.gait=0.
+            f.pace=0.
+            f.turn=0.
+            f.jumping=0.
             f.stance = f.duck
             f.pitch=f.inclination
             f.model.show()
@@ -215,6 +342,7 @@ func sync(players: Array, self_id: int, _my_team: int, _delta: float) -> void:
     for id in actors:
         var f: Fighter = actors[id]
         if not seen.has(id) and not f.dying:
+            f.stop_hit()
             f.model.hide()
 
 func die(id: int) -> void:

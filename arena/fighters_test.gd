@@ -56,5 +56,43 @@ func _test():
     fighters.clear()
     await process_frame
     assert(fighters.get_child_count() == 0)
+    check_run(fighters,Vector3.BACK,6.25)
+    check_run(fighters,Vector3.RIGHT,6.25)
+    check_run(fighters,Vector3.FORWARD,3.55)
     print("Arena fighters OK")
     quit()
+
+# Drive through the real snapshot and interpolation path. In the middle
+# of stance the foot should stay in place as the body moves past it.
+func check_run(fighters, direction:Vector3, speed:float):
+    var dt:=1./120.
+    var step:=Vector3.ZERO
+    var prev:=Vector3.ZERO
+    var planted:=0
+    var airborne:=false
+    var deepest:=0.
+    var actor
+    for frame in 200:
+        step+=direction*speed*dt
+        fighters.sync([[4,1,step.x*40,-step.z*40,36,-90,0]],1,1,dt)
+        fighters._process(dt)
+        actor=fighters.actors[4]
+        var rig:Skeleton3D=actor.rig
+        var right:Vector3=actor.model.position+rig.get_bone_global_pose(actor.bone.foot1).origin
+        var left:Vector3=actor.model.position+rig.get_bone_global_pose(actor.bone["foot-1"]).origin
+        if frame>80:
+            assert(minf(left.y,right.y)>.087)
+            if actor.stride>.04 and actor.stride<.12:
+                assert(Vector2(right.x-prev.x,right.z-prev.z).length()<.002)
+                planted+=1
+            if minf(left.y,right.y)>.16:airborne=true
+            deepest=maxf(deepest,rig.get_bone_pose_rotation(actor.bone.shin1).get_angle())
+            assert(rig.get_bone_global_pose(actor.bone.aim).basis.z.dot(Vector3.BACK)>.98)
+        prev=right
+    assert(planted>=5 and airborne and deepest>1.8)
+    if direction==Vector3.RIGHT:assert(actor.turn>1.)
+    fighters._process(dt)
+    assert(actor.gait>.9)
+    for frame in 70:fighters._process(dt)
+    assert(actor.gait<.01 and absf(actor.turn)<.01)
+    fighters.clear()

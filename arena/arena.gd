@@ -4,16 +4,33 @@ const ONLINE=2
 const NET=preload("res://arena/transport.gd")
 const MAP="de_dust2_2x2"
 var link=NET.new()
+var settings=preload("res://arena/settings.gd").new()
+var sun=DirectionalLight3D.new()
 var mode=0
 var level=preload("res://arena/level.gd").new()
 var fighters=preload("res://arena/fighters.gd").new()
+var buildings=preload("res://arena/buildings.gd").new()
+var placement=preload("res://arena/placement.gd").new()
+var portals=preload("res://arena/portals.gd").new()
+var impacts=preload("res://arena/impacts.gd").new()
+var tracers=preload("res://arena/tracers.gd").new()
+var trace_pending=false
 var pickups=preload("res://arena/pickups.gd").new()
 var turrets=preload("res://arena/turrets.gd").new()
 var cam=Camera3D.new()
+var chat=preload("res://arena/chat.gd").new()
+var front=preload("res://arena/front.gd").new()
 var hud=preload("res://arena/hud.gd").new()
 var practice
 var arsenal=preload("res://arena/arsenal.gd").new()
 var gear
+var secondary=preload("res://arena/secondary.gd").new()
+var blade=preload("res://arena/blade.gd").new()
+var jump_edges=[]
+var jumping=false
+var air_max=0
+var air_used=0
+var jump_hint=0.
 var held_id=-1
 var equip_time=0.
 var models={}
@@ -53,11 +70,17 @@ func _ready():
  add_child(fighters)
  add_child(turrets)
  add_child(pickups)
+ add_child(portals)
+ add_child(buildings)
+ add_child(placement)
+ add_child(tracers)
  add_child(cam)
  cam.near=.023
  cam.far=240
  cam.fov=71
  lighting()
+ settings.applied.connect(apply_settings)
+ apply_settings()
  var root=OS.get_environment("LS2_ROOT")
  if root.is_empty():root=OS.get_environment("HOME")+"/code/legacysentry2"
  valid=level.load_map(root+"/client/game/cstrike/maps/"+MAP+".bsp") and not level.spawns_ct.is_empty()
@@ -67,6 +90,13 @@ func _ready():
  add_child(layer)
  layer.add_child(hud)
  hud.setup(self)
+ hud.add_child(front)
+ front.setup(self)
+ add_child(chat)
+ chat.hide()
+ link.chat_chunk.connect(chat.chunk)
+ chat.outgoing.connect(link.send_line)
+ chat.opened.connect(chat_focus)
  equip(22)
  flash=OmniLight3D.new()
  cam.add_child(flash)
@@ -78,7 +108,7 @@ func _ready():
  muted=DisplayServer.get_name()=="headless"
  if not muted:
   music.stream=preload("res://medieval_forest_fantasy.ogg")
-  music.volume_db=-14.
+  update_music()
   music.play()
  if "connect" in args:begin(ONLINE)
  elif "train" in args:begin(TRAIN)
@@ -90,6 +120,7 @@ func supported(id):
 func equip(id):
  if held_id==id:return
  if gear:gear.hide()
+ blade.reset()
  held_id=id
  equip_time=.23
  kick=0.
@@ -113,6 +144,7 @@ func weapon_title():
  return arsenal.title(weapon)
 
 func overview():
+ cam.fov=71
  cam.position=Vector3(39.2,7.6,-76)
  cam.look_at(Vector3(28.6,3.4,-61.4))
 
@@ -130,7 +162,12 @@ func begin(next):
  status=""
  if next==ONLINE:
   status=link.start()
+  link.actions.append("23 %d"%settings.values.effects)
   if not status.is_empty():return
+ air_max=1 if next==TRAIN else 0
+ air_used=0
+ jump_hint=0.
+ secondary.reset()
  mode=next
  team=0
  recoil=Vector2.ZERO
@@ -148,6 +185,7 @@ func begin(next):
  pitch=0.
  if mode==TRAIN:
   weapon=22
+  secondary.sync(22,0,90)
   equip(22)
   yaw=-59.
   team=2
@@ -159,6 +197,7 @@ func begin(next):
  set_menu(false)
 
 func disconnect_session():
+ chat.reset()
  if mode==ONLINE:link.stop()
  if practice:
   practice.queue_free()
@@ -166,19 +205,47 @@ func disconnect_session():
  fighters.clear()
  turrets.clear()
  pickups.clear()
+ portals.clear()
+ buildings.clear()
+ placement.clear()
+ impacts.clear()
+ tracers.clear()
+ trace_pending=false
  mode=0
  gear.hide()
  flash.light_energy=0.
  overview()
  set_menu(true)
 
+func chat_focus(open):
+ secondary.release()
+ jumping=false
+ jump_edges.clear()
+ buttons=0
+ placement.blocked=true
+ captured=not open and not menu and not muted and "arena-shot" not in args
+ Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
+
 func set_menu(open):
  menu=open
+ if open:chat.dismiss()
+ chat.visible=mode==ONLINE and not menu
+ secondary.release()
+ jumping=false
+ jump_edges.clear()
  buttons=0
- hud.refresh()
+ front.refresh()
  captured=not menu and not muted and "arena-shot" not in args
  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
- music.volume_db=-14 if menu else -26
+ update_music()
+
+func apply_settings():
+ settings.apply_video(self)
+ update_music()
+ if mode==ONLINE:link.actions.append("23 %d"%settings.values.effects)
+
+func update_music():
+ music.volume_db=(-14. if menu else -26.)+linear_to_db(maxf(.00001,settings.values.music/70.))
 
 func close_game():
  link.stop()
@@ -194,14 +261,57 @@ func _exit_tree():
 
 func _notification(what):
  if what==NOTIFICATION_WM_CLOSE_REQUEST:close_game()
- if what==NOTIFICATION_APPLICATION_FOCUS_OUT and captured:set_menu(true)
+ if what==NOTIFICATION_APPLICATION_FOCUS_OUT and (captured or chat.is_open()):set_menu(true)
+
+func _input(ev):
+ if menu:
+  if front.handle(ev):get_viewport().set_input_as_handled()
+  return
+ if not mode:return
+ var code=settings.mapped(ev)
+ if mode==ONLINE:
+  var chat_event=ev
+  if not chat.is_open():
+   if code in [KEY_Y,KEY_U,KEY_SLASH]:
+    chat_event=InputEventKey.new()
+    chat_event.physical_keycode=code
+    chat_event.pressed=ev.pressed
+    chat_event.echo=ev is InputEventKey and ev.echo
+   elif code not in [KEY_ENTER,KEY_KP_ENTER]:chat_event=null
+  if chat_event and chat.handle(chat_event):
+   get_viewport().set_input_as_handled()
+   return
+  if chat.is_open():return
+ if code!=KEY_SPACE or (ev is InputEventKey and ev.echo):return
+ if hp<=0 or team not in [1,2]:return
+ if ev.pressed:jump_hint=2.
+ # Even a complete tap between frames must reach two distinct commands.
+ if ev.pressed!=(jump_edges.back() if jump_edges else jumping):jump_edges.append(ev.pressed)
+
+func read_move():
+ if jump_edges:jumping=jump_edges.pop_front()
+ return get_buttons()
 
 func _unhandled_input(ev):
+ if chat.is_open():return
  if "arena-shot" in args:return
- if ev is InputEventKey and ev.pressed and not ev.echo:
-  var code=ev.physical_keycode if ev.physical_keycode else ev.keycode
+ var code=settings.mapped(ev)
+ if not menu and mode==ONLINE and placement.current>=0 and ev is InputEventMouseButton and ev.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+  if ev.pressed:
+   placement.blocked=true
+   if not link.ui.top():link.actions.append(20 if ev.button_index==MOUSE_BUTTON_LEFT else 21)
+  return
+ if code>0 and ev.pressed and not (ev is InputEventKey and ev.echo):
+  if mode==TRAIN and not menu and code in [KEY_1,KEY_3]:
+   weapon=29 if code==KEY_3 else 22
+   secondary.sync(weapon,4 if secondary.training_veil else 0,90)
+   equip(weapon)
+   return
   if mode==ONLINE and not menu and team in [1,2]:
-   if code in [KEY_B,KEY_N]:
+   if code==KEY_ESCAPE and placement.current>=0 and not link.ui.top():
+    link.actions.append(21)
+    return
+   if code==KEY_B:
     link.actions.append(10)
     return
    if link.ui.top():
@@ -211,10 +321,10 @@ func _unhandled_input(ev):
     if code>=KEY_0 and code<=KEY_9:
      link.ui.choose(code-KEY_0,link.actions)
      return
-  if ev.keycode==KEY_ESCAPE:
+  if code==KEY_ESCAPE:
    if mode:set_menu(not menu)
    return
-  if ev.keycode==KEY_M:music.stream_paused=not music.stream_paused
+  if not menu and code==KEY_M:music.stream_paused=not music.stream_paused
   if menu:return
   if mode==ONLINE:
    var joining=team not in [1,2] or last_frame.get("team_menu",false)
@@ -222,6 +332,10 @@ func _unhandled_input(ev):
    var action=keys.get(code,0)
    if action:link.actions.append(action)
  if menu:return
+ if code==-2 and not (ev is InputEventKey and ev.echo):
+  secondary.held=ev.pressed and hp>0 and team in [1,2] and placement.current<0 and not link.ui.top()
+  if secondary.held:
+   secondary.pending=true
  if mode==ONLINE and ev is InputEventMouseButton and ev.pressed:
   if ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
    var m=link.ui.top()
@@ -230,16 +344,29 @@ func _unhandled_input(ev):
     link.ui.choose(8 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 9,link.actions)
    return
  if ev is InputEventMouseMotion:
-  var sens=lerpf(.118,.063,ads)
+  var sens=.118*secondary.zoom*settings.values.sensitivity*.01
   yaw=wrapf(yaw-ev.screen_relative.x*sens,-180.,180.)
   pitch=clampf(pitch+ev.screen_relative.y*sens,-88.,88.)
 
 func get_buttons():
+ if chat.is_open():return 0
  if menu or (mode==ONLINE and (team not in [1,2] or last_frame.get("team_menu",false))):return 0
- var mask=1 if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else 0
- for k in [[KEY_SPACE,2],[KEY_CTRL,4],[KEY_W,8],[KEY_S,16],[KEY_E,32],[KEY_A,512],[KEY_D,1024],[KEY_R,8192]]:
-  if Input.is_physical_key_pressed(k[0]):mask|=k[1]
- if mode==ONLINE and not supported(weapon):mask&=~1
+ var mask=1 if settings.held("fire") else 0
+ if jumping:mask|=2
+ if hp<=0 or (mode==ONLINE and (link.ui.top() or placement.consuming_mouse())):
+  secondary.release()
+ elif mode==TRAIN and weapon==22:
+  if secondary.pending and reload_time<=0 and practice.cooldown<=0:
+   secondary.training_veil=not secondary.training_veil
+   secondary.sync(22,4 if secondary.training_veil else 0,90)
+   practice.cooldown=.88
+   sound("charge",-16.)
+ elif secondary.pending or secondary.held:mask|=2048
+ secondary.pending=false
+ for k in [["duck",4],["forward",8],["back",16],["use",32],["left",512],["right",1024],["walk",4096],["reload",8192]]:
+  if settings.held(k[0]):mask|=k[1]
+ if mode==ONLINE and placement.consuming_mouse():mask&=~2049
+ if mode==ONLINE and not supported(weapon):mask&=~2049
  return mask
 
 func receive(s,dt):
@@ -247,35 +374,56 @@ func receive(s,dt):
  var eye=s.eye
  var p=Vector3(eye[0],eye[2],-eye[1])/40.
  var spawn=last_frame.is_empty() or (hp<=0 and s.hp>0) or p.distance_to(snap_eye)>6.
- if spawn:
+ var turn=s.get("look_id",0)!=last_frame.get("look_id",0)
+ if turn or spawn:
   yaw=s.aim[1]
   pitch=s.aim[0]
  recoil=Vector2(wrapf(s.angles[1]-s.aim[1],-180,180),wrapf(s.angles[0]-s.aim[0],-180,180))
  fade=Color8(s.fade[0],s.fade[1],s.fade[2],clampi(s.fade[3],0,255))
- if s.get("death_seq",0)!=last_frame.get("death_seq",0):fighters.die(int(s.last_victim))
+ var death_id=int(s.last_victim) if s.get("death_seq",0)!=last_frame.get("death_seq",0) else 0
+ if death_id:fighters.die(death_id)
  if s.hp<hp and not spawn:damage=.45
- if s.clip<clip and s.clip>=0 and weapon==int(s.weapon) and not spawn:effect()
+ if s.clip<clip and s.clip>=0 and weapon==int(s.weapon) and weapon not in [0,4,29] and not spawn:
+  effect()
+  trace_pending=true
  if s.clip>clip or not s.reloading:reload_time=0.
  if s.get("kills",0)>frags:marker=.22
  frags=int(s.get("kills",0))
  hp=0 if s.dead else int(s.hp)
  team=int(s.team)
  weapon=int(s.weapon)
+ secondary.sync(weapon if hp>0 else -1,int(s.get("weapon_state",0)),s.get("fov",90))
  equip(weapon)
- if hp<=0:link.buffs.clear()
+ air_max=int(s.get("air_max",0))
+ air_used=int(s.get("air_used",0))
+ if hp<=0:
+  link.buffs.clear()
+  jumping=false
+  jump_edges.clear()
+  blade.reset()
+ elif weapon==29 and s.get("anim_id",0)!=last_frame.get("anim_id",0):
+  blade.play(int(s.anim))
  clip=int(s.clip)
  reserve=int(s.ammo)
+ if (turn or spawn) and last_frame and not last_frame.dead and hp>0:
+  portals.passage(snap_eye,p)
+ portals.sync(s.get("portals",[]))
+ buildings.sync(s.get("buildings",[]))
+ placement.sync(s.get("placement",[]) if hp>0 else [])
  snap_eye=p
  cam.position=p
  fighters.sync(s.players,int(s.id),team,dt)
+ impacts.sync(s,dt,fighters,death_id)
+ tracers.sync(s.players,int(s.id))
  turrets.sync(s.get("turrets",[]))
  pickups.sync(s.get("pickups",[]))
  last_frame=s
 
 func _physics_process(dt):
  if not mode:return
- buttons=get_buttons()
- if mode==TRAIN and not menu:practice.step(dt,buttons)
+ if mode==TRAIN and not menu:
+  buttons=read_move()
+  practice.step(dt,buttons)
 
 func _process(dt):
  hud.queue_redraw()
@@ -286,31 +434,42 @@ func _process(dt):
    status=link.failed
    disconnect_session()
    return
-  link.send_input(get_buttons(),pitch,yaw)
+  chat.names=link.names
+  chat.compact_hidden=not link.ui.top().is_empty() or team not in [1,2]
+  buttons=read_move()
+  link.send_input(buttons,pitch,yaw)
   reload_time=maxf(0,reload_time-dt)
   if last_frame.get("reloading",false) and reload_time<=0:reload_time=1.45
   if last_frame.is_empty():return
+ jump_hint=maxf(0.,jump_hint-dt)
  var moving=bool(buttons&(8|16|512|1024))
  phase+=dt*(12. if moving else 1.8)
  damage=maxf(0.,damage-dt)
  marker=maxf(0.,marker-dt)
  kick*=exp(-dt*17)
  equip_time=maxf(0.,equip_time-dt)
- ads=move_toward(ads,1. if weapon not in [4,29] and not menu and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and reload_time<=0 else 0.,dt*7)
- cam.fov=lerpf(69.,47.,ads)
+ ads=1. if secondary.zoom<1. else 0.
+ cam.fov=rad_to_deg(2.*atan(tan(deg_to_rad(settings.values.fov*.5))*secondary.zoom))
  cam.rotation=Vector3(deg_to_rad(-pitch-recoil.y)+(.012*kick if mode==TRAIN else 0.),deg_to_rad(yaw+recoil.x-90.),0)
- gear.visible=hp>0 and team in [1,2] and supported(weapon)
+ if trace_pending:
+  trace_pending=false
+  var pierce=link.buffs.has(1) and link.buffs[1][0]>Time.get_ticks_msec()
+  tracers.local_shot(cam,weapon,pierce or weapon==20)
+ gear.visible=hp>0 and team in [1,2] and supported(weapon) and not secondary.scoped
  var arc=maxf(sin(PI*reload_time/1.45),smoothstep(0.,.23,equip_time))
  var sway=(1.-ads)*(.014 if moving else .002)
- gear.position=.38*(Vector3(0. if weapon==10 else .208,-.259,0).lerp(Vector3(0,-.16,0),ads)+Vector3(sway*sin(phase*.5),sway*sin(phase)-.15*arc,.04*kick))
+ gear.position=.38*(Vector3(0. if weapon==10 else .208,-.259,0).lerp(Vector3(0,-.16,-.19),ads)+Vector3(sway*sin(phase*.5),sway*sin(phase)-.15*arc,.04*kick))
  gear.rotation=Vector3(kick*.05-arc*.22,0,-.67*arc)
- flash.light_energy=kick*kick*1.6
+ if weapon==29:blade.apply(gear,dt)
+ secondary.pose(gear,dt)
+ flash.light_energy=kick*kick*(.15 if secondary.enabled and weapon in [16,22] else 1.6)
 
 func effect():
  kick=1.
- sound("aether",-7.)
+ sound("aether",-17. if secondary.enabled and weapon in [16,22] else -7.)
 
 func impact(end):
+ tracers.training_shot(cam,end)
  effect()
  sparks(end,"78f8ed",8,.16)
  if marker>0:sound("confirm",-11.)
@@ -355,7 +514,6 @@ func lighting():
  env.adjustment_enabled=true
  env.adjustment_contrast=1.01
  env.adjustment_saturation=1.03
- var sun=DirectionalLight3D.new()
  add_child(sun)
  sun.rotation_degrees=Vector3(-54,-121,0)
  sun.light_color=Color("e1e9ff")
@@ -390,7 +548,7 @@ func sound(id,db):
  add_child(a)
  if !sounds.has(id):sounds[id]=load("res://"+id+".wav")
  a.stream=sounds[id]
- a.volume_db=db
+ a.volume_db=db+linear_to_db(maxf(.00001,settings.values.effects*.01))
  a.pitch_scale=randf_range(.8,1.18)
  a.finished.connect(a.queue_free)
  a.play()

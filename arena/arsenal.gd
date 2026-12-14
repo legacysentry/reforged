@@ -18,4 +18,13 @@ func create(id:int)->Node3D:
  if not supports(id):return Node3D.new()
  if not cache.has(id):
   cache[id]=load("res://sentinel.glb" if id==22 else "res://arena/arsenal/%d.glb"%id)
- return cache[id].instantiate()
+ var model=cache[id].instantiate()
+ if id in [16,22]:
+  var veil=preload("res://arena/arsenal/veil.glb").instantiate()
+  veil.name="Veil"
+  veil.position.z=-.61 if id==16 else -.94
+  veil.hide()
+  model.add_child(veil)
+  veil.owner=model
+  for mesh in veil.find_children("*","MeshInstance3D"):mesh.owner=model
+ return model

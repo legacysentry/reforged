@@ -74,19 +74,60 @@ static void Arena_AddTurret(ArenaTurrets *list, const cl_entity_t *e)
     }
 }
 
-/* End the players array, add turrets and close the packet. Even a full
- * snapshot cannot exceed the loopback datagram budget or lose the HUD. */
+/* TE_TRACER arrives before the visible list is rebuilt. Keep events until
+ * this frame is serialized, even when the previous visible list was empty.
+ * Only emit a trail for an actual visible head at the event's origin. */
+typedef struct {
+    float start[3], end[3];
+    unsigned serial;
+} ArenaTrail;
+static ArenaTrail arena_trails[ARENA_MAX_TURRETS];
+static int arena_trail_count;
+
+void Arena_TurretTrail(const float *start, const float *end)
+{
+    static unsigned serial;
+    if (arena_trail_count >= ARENA_MAX_TURRETS) return;
+    for (int i=0; i<3; ++i)
+        if (!isfinite(start[i]) || !isfinite(end[i]) ||
+            fabsf(start[i]) > 65536.f || fabsf(end[i]) > 65536.f) return;
+    ArenaTrail *trail=&arena_trails[arena_trail_count++];
+    memcpy(trail->start,start,sizeof trail->start);
+    memcpy(trail->end,end,sizeof trail->end);
+    trail->serial=++serial;
+}
+
+/* Server sentry.muzzle is 20 units above the head, 36 above the plinth.
+ * Coalesce a burst in a single frame to its last visible streak. */
+static const ArenaTrail *Arena_TrailFor(const ArenaTurret *s, int count)
+{
+    if (!(s->parts & ARENA_HEAD)) return NULL;
+    while (count>0) {
+        const ArenaTrail *t=&arena_trails[--count];
+        if (fabsf(t->start[0]-s->origin[0])<1 &&
+            fabsf(t->start[1]-s->origin[1])<1 &&
+            fabsf(t->start[2]-s->origin[2]-36)<1) return t;
+    }
+    return NULL;
+}
+
 static size_t Arena_EndPacket(char *frame, size_t cap, size_t used, const ArenaTurrets *list)
 {
+    int trails = arena_trail_count;
+    arena_trail_count = 0;
     const char key[] = "],\"turrets\":[";
     if (used >= cap || cap - used < sizeof(key) + 2) return 0;
     memcpy(frame + used, key, sizeof(key)-1);
     used += sizeof(key)-1;
     for (int i = 0; list && i < list->count; ++i) {
         const ArenaTurret *s = &list->items[i];
-        int n = snprintf(frame + used, cap - used, "%s[%d,%d,%.2f,%.2f,%.2f,%.2f,%d,%.2f,%d,%.3f,%.2f,%d,%d,%d]",
+        const ArenaTrail *trail=Arena_TrailFor(s,trails);
+        char suffix[64]="";
+        if (trail) snprintf(suffix,sizeof suffix,",%u,%.3f,%.3f,%.3f",
+            trail->serial,trail->end[0],trail->end[1],trail->end[2]);
+        int n = snprintf(frame + used, cap - used, "%s[%d,%d,%.2f,%.2f,%.2f,%.2f,%d,%.2f,%d,%.3f,%.2f,%d,%d,%d%s]",
             i ? "," : "", s->id, s->team, s->origin[0], s->origin[1], s->origin[2], s->yaw,
-            s->level, s->pitch, s->sequence, s->health, s->base_yaw, s->parts, s->body, s->base_body);
+            s->level, s->pitch, s->sequence, s->health, s->base_yaw, s->parts, s->body, s->base_body, suffix);
         if (n < 0 || (size_t)n + 3 > cap - used) break;
         used += (size_t)n;
     }

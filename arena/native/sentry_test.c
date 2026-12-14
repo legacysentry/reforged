@@ -33,6 +33,18 @@ int main(void)
     const char expected[] = "{\"players\":[],\"turrets\":[[110,2,-130.00,54.00,18.00,115.00,4,50.00,1,0.498,65.00,3,5,1]]}";
     size_t n = Arena_EndPacket(buf, sizeof(buf), strlen(buf), &list);
     assert(n == strlen(expected) && !strcmp(buf, expected));
+    const float start[]={-130,54,54}, end[]={32,-60,12};
+    Arena_TurretTrail(start,end);
+    Arena_TurretTrail((float[]){-130,54,80},end);
+    Arena_TurretTrail(start,(float[]){NAN,0,0});
+    n=Arena_EndPacket(buf,sizeof buf,strlen("{\"players\":["),&list);
+    assert(n && strstr(buf,",1,32.000,-60.000,12.000]]}"));
+    n=Arena_EndPacket(buf,sizeof buf,strlen("{\"players\":["),&list);
+    assert(n && !strcmp(buf,expected));
+    Arena_TurretTrail(start,end);
+    list.items[0].parts=ARENA_BASE;
+    n=Arena_EndPacket(buf,sizeof buf,strlen("{\"players\":["),&list);
+    assert(n && !strstr(buf,"32.000"));
     list.count = 0;
     Arena_AddTurret(&list, &h);
     assert(list.items[0].parts == 2 && list.items[0].origin[2] == 18);

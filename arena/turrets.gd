@@ -20,6 +20,7 @@ class Watcher:
  var team=-1
  var health=1.
  var pulse=0.
+ var last_shot=-1
 
 func make_watcher():
  var t=Watcher.new()
@@ -82,7 +83,17 @@ func sync(rows:Array):
   if t.sequence!=int(r[8]):
    t.time=0.
    t.sequence=int(r[8])
-   if t.sequence in [1,9]:t.pulse=1.
+   if t.sequence==9:t.pulse=1.
+  # Only an actual server TE_TRACER creates a shot. An animation can
+  # continue to play after a burst, and preview rows contain no events.
+  if t.head.visible and r.size()>=18 and int(r[14])!=t.last_shot:
+   t.last_shot=int(r[14])
+   t.pulse=1.
+   t.head.rotation=Vector3(t.tilt,t.yaw,0)
+   var fx=get_parent().get("tracers")
+   if fx:
+    var end=Vector3(r[15],r[17],-r[16])/40.
+    fx.turret_shot(t.head.global_position,t.head.to_global(Vector3(0,0,.39)),end,COLORS[team])
  for id in instances.keys():
   if not seen.has(id):
    instances[id].root.queue_free()
@@ -95,9 +106,8 @@ func _process(dt):
   t.head.rotation.x=lerp_angle(t.head.rotation.x,t.tilt,k)
   t.time+=dt
   t.halo.rotate_z(dt*(1.9 if t.sequence==1 else .34))
-  t.pulse=move_toward(t.pulse,0.,dt*5.)
-  var flare=maxf(t.pulse,pow(maxf(0.,cos(t.time*34)),4) if t.sequence==1 else 0.)
-  t.eye.scale=Vector3.ONE*(.93+.07*t.health+.13*flare+.025*sin(t.time*4.))
+  t.pulse=move_toward(t.pulse,0.,dt*12.)
+  t.eye.scale=Vector3.ONE*(.93+.07*t.health+.16*t.pulse+.025*sin(t.time*4.))
 
 func clear():
  for t in instances.values():t.root.queue_free()

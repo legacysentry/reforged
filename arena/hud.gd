@@ -4,56 +4,13 @@ const ICE=Color("80f4ec")
 const WHITE=Color("f1e8d8")
 const INK=Color("08101bf0")
 var game
-var serif=SystemFont.new()
 var sans=SystemFont.new()
-var play
-var local
-var back
-var leave
-var close
-
-func button(y,title,fn,primary=false):
- var b=Button.new()
- add_child(b)
- b.text=title
- b.position=Vector2(98,y)
- b.size=Vector2(426,58)
- b.focus_mode=Control.FOCUS_NONE
- b.add_theme_font_override("font",sans)
- b.add_theme_font_size_override("font_size",21)
- b.add_theme_color_override("font_color",Color("141b25") if primary else WHITE)
- b.add_theme_color_override("font_hover_color",Color("101621") if primary else ICE)
- for state in ["normal","hover","pressed"]:
-  var box=StyleBoxFlat.new()
-  box.bg_color=(GOLD if state=="normal" else Color("ffe6af")) if primary else Color("122431e9" if state=="normal" else "234858")
-  box.border_color=Color("ac8856" if primary else "46616b")
-  box.set_border_width_all(1)
-  box.set_corner_radius_all(4)
-  b.add_theme_stylebox_override(state,box)
- b.pressed.connect(fn)
- return b
 
 func setup(parent):
  game=parent
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  mouse_filter=MOUSE_FILTER_IGNORE
- serif.font_names=["Georgia","Times New Roman","DejaVu Serif"]
  sans.font_names=["Avenir Next","Arial","DejaVu Sans"]
- play=button(424,"Войти на сервер",func():game.begin(game.ONLINE),true)
- local=button(496,"Тренировка с ботами",func():game.begin(game.TRAIN))
- back=button(424,"Продолжить",func():game.set_menu(false),true)
- leave=button(496,"Выйти из матча",game.disconnect_session)
- close=button(568,"Закрыть игру",game.close_game)
- refresh()
-
-func refresh():
- play.visible=game.menu and not game.mode
- local.visible=play.visible
- play.disabled=not game.valid
- local.disabled=not game.valid
- back.visible=game.menu and game.mode!=0
- leave.visible=back.visible
- close.visible=game.menu
 
 func text_at(x,y,s,px,c=WHITE,face=null):
  draw_string(face if face else sans,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,c)
@@ -62,25 +19,13 @@ func center(y,s,px,c=WHITE):
  draw_string(sans,Vector2(0,y),s,HORIZONTAL_ALIGNMENT_CENTER,1600,px,c)
 
 func _draw():
- if not game:return
- if game.menu:
-  for i in 200:
-   draw_rect(Rect2(i*5,0,5,900),Color(.018,.036,.065,.97*(1.-smoothstep(.26,1.,i/200.))))
-  text_at(99,154,"L E G A C Y    /    S E N T R Y",18,ICE)
-  text_at(94,235,"Legacy",66,WHITE,serif)
-  text_at(94,308,"Sentry",66,GOLD,serif)
-  draw_line(Vector2(100,343),Vector2(523,343),Color("ab895a"),1.5)
-  text_at(100,384,"de_dust2_2x2    ·    "+("ТРЕНИРОВКА" if game.mode==1 else game.NET.PROD),19)
-  if game.status!="":
-   draw_multiline_string(sans,Vector2(100,666),game.status,HORIZONTAL_ALIGNMENT_LEFT,495,18,4,Color("ffb098"))
-  text_at(100,793,"WASD   Движение       Space   Прыжок       R   Заряд",17)
-  text_at(100,825,"ЛКМ   Огонь       ПКМ   Прицел       M   Музыка",17)
-  return
+ if not game or game.menu:return
  if game.mode==2 and game.last_frame.is_empty():
   draw_rect(Rect2(0,0,1600,900),Color("0612219c"))
   center(433,"Подключение к LegacySentry",33,GOLD)
   center(482,game.NET.PROD+"     ·     Esc   Меню",21)
   return
+ if game.secondary.scoped:draw_scope()
  if game.mode==2 and game.fade.a>0:draw_rect(Rect2(0,0,1600,900),game.fade)
  if game.damage>0:
   for i in 28:
@@ -99,28 +44,42 @@ func _draw():
   if game.hp>0:draw_buffs()
   if not game.supported(game.weapon) and not game.link.ui.top():
    draw_rect(Rect2(360,80,880,48),INK)
-   center(111,"O   Оружие       1   Основное       2   Пистолет",19)
+   center(111,game.settings.binding("guns")+"   Оружие       1   Основное       2   Пистолет",19)
  if game.hp<=0:
   center(450,"Ожидание возрождения",29,GOLD)
   return
+ if game.placement.current>=0 and not game.link.ui.top():
+  var prompt="Удерживайте прицел" if game.placement.current==0 else "ЛКМ   Установить"
+  if not game.placement.valid:prompt="Выберите другое место"
+  draw_rect(Rect2(535,744,530,46),INK)
+  center(774,prompt+"      ПКМ / Esc   Отмена",19,ICE if game.placement.valid else Color("ff9273"))
+ elif game.jump_hint>0:
+  var msg="Прыжки в воздухе    %d / %d"%[maxi(0,game.air_max-game.air_used),game.air_max] if game.air_max>0 else "Двойной прыжок   ·   "+game.settings.binding("player")+" → Усиления"
+  draw_rect(Rect2(591,750,418,40),INK)
+  center(777,msg,18,ICE if game.air_max else GOLD)
+ var tint=[ICE,GOLD,WHITE,Color("80ff80")][game.settings.values.crosshair]
  var mid=Vector2(800,450)
  for i in 4:
   var dir=Vector2.RIGHT.rotated(i*PI*.5)
   var gap=8.+game.kick*11.
   if game.ads<.85:
    draw_line(mid+dir*gap,mid+dir*(gap+11),INK,5,true)
-   draw_line(mid+dir*gap,mid+dir*(gap+11),ICE,2,true)
+   draw_line(mid+dir*gap,mid+dir*(gap+11),tint,2,true)
   if game.marker>0:
    dir=dir.rotated(PI*.25)
    draw_line(mid+dir*13,mid+dir*24,WHITE,3,true)
  draw_circle(mid,4,INK)
- draw_circle(mid,2.4,ICE)
+ draw_circle(mid,2.4,tint)
  for x in [36,1264]:
   draw_rect(Rect2(x,805,300,62),INK)
   draw_line(Vector2(x,805),Vector2(x+300,805),GOLD,2)
  text_at(60,846,"ЗДОРОВЬЕ",19,GOLD)
  text_at(241,848,str(game.hp),30,ICE)
  fitted(1282,845,"ЗАРЯД" if game.reload_time>0 else game.weapon_title(),145,17,GOLD)
+ var mode_label=game.secondary.label()
+ if mode_label:
+  draw_rect(Rect2(1378,769,186,32),INK)
+  fitted(1385,791,mode_label,170,15,ICE,HORIZONTAL_ALIGNMENT_CENTER)
  var count="%02d / %s"%[maxi(0,game.clip),"∞" if game.reserve<0 else str(game.reserve)]
  if game.weapon==29:count=""
  if game.weapon==4:count=str(maxi(0,game.reserve))
@@ -141,7 +100,7 @@ func draw_server_menu():
  var m=ui.top()
  if not m:
   draw_rect(Rect2(35,750,210,39),INK)
-  text_at(51,776,"B    Меню игрока",18,GOLD)
+  text_at(51,776,game.settings.binding("player")+"    Меню игрока",18,GOLD)
   return
  var pg=ui.page(m)
  var node=m.nodes[m.path[-1][0]]
@@ -226,3 +185,22 @@ func draw_buffs():
  if armor>0:
   draw_rect(Rect2(346,805,160,62),INK)
   fitted(359,845,"БРОНЯ   %d"%armor,137,19,ICE)
+
+func draw_scope():
+ var tint=[ICE,GOLD,WHITE,Color("80ff80")][game.settings.values.crosshair]
+ var mid=Vector2(800,450)
+ var rim=Color("090d15")
+ draw_arc(mid,687.,0.,TAU,256,rim,578.,true)
+ draw_circle(mid,399.,INK,false,9.,true)
+ draw_circle(mid,395.,GOLD,false,1.,true)
+ for i in 4:
+  var d=Vector2.RIGHT.rotated(i*PI*.5)
+  var n=d.orthogonal()
+  draw_line(mid+d*6.,mid+d*395.,rim,2.,true)
+  draw_line(mid+d*148.,mid+d*395.,rim,6.,true)
+  for j in range(1,6):
+   var tick=mid+d*(24.*j)
+   draw_line(tick-n*5.,tick+n*5.,rim,2.,true)
+ for i in 48:
+  var d=Vector2.RIGHT.rotated(i*TAU/48.)
+  draw_line(mid+d*390.,mid+d*(375. if i%3==0 else 384.),GOLD,1.5,true)

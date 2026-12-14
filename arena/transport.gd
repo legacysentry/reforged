@@ -9,11 +9,53 @@ var key=""
 var port=0
 var age=0.
 var actions=[]
+signal chat_chunk(kind,seq,bytes)
+var names=[]
+
+func read_names(packet:PackedByteArray):
+ var pos=33
+ var next=[]
+ while pos<packet.size():
+  var n=packet[pos]
+  pos+=1
+  if not n or pos+n>packet.size() or next.size()>=32:return
+  var name=packet.slice(pos,pos+n).get_string_from_utf8().strip_edges()
+  if name:next.append(name)
+  pos+=n
+ names=next
+
+func send_line(line:String):
+ if line.to_utf8_buffer().size()>127 or "\r" in line or "\n" in line:return
+ for prefix in ["ls2cmd ","ls2say all ","ls2say team ","ls2input "]:
+  if line.begins_with(prefix):
+   actions.append("22 "+line)
+   return
+
 var ui=preload("res://arena/server_menu.gd").new()
 var latest={}
 var buffs={}
 var failed=""
 var idle=0.
+var fragment_id=-1
+var parts=[]
+
+func fragment(bytes:PackedByteArray)->PackedByteArray:
+ if bytes.size()<=36 or bytes.size()>8036 or bytes.slice(1,33)!=key.to_ascii_buffer():return PackedByteArray()
+ var serial=bytes[33]
+ var index=bytes[34]
+ var count=bytes[35]
+ if count<2 or count>8 or index>=count:return PackedByteArray()
+ if fragment_id!=serial:
+  fragment_id=serial
+  parts.clear()
+  parts.resize(count)
+ if parts.size()!=count:return PackedByteArray()
+ parts[index]=bytes.slice(36)
+ if parts.has(null):return PackedByteArray()
+ var data=PackedByteArray()
+ for part in parts:data.append_array(part)
+ parts.clear()
+ return data
 
 func start() -> String:
  stop()
@@ -36,9 +78,17 @@ func poll(dt):
   var bytes=udp.get_packet()
   var sender=udp.get_packet_port()
   if port!=0 and sender!=port:continue
-  if bytes.size()>34 and bytes[0] in [66,77,84]:
+  if bytes.size()>=33 and bytes[0]==78:
+   if bytes.slice(1,33)==key.to_ascii_buffer():read_names(bytes)
+   continue
+  if bytes.size()>0 and bytes[0]==70:
+   bytes=fragment(bytes)
+   if bytes.is_empty():continue
+  elif bytes.size()>0 and bytes[0]==123:parts.clear()
+  if bytes.size()>34 and bytes[0] in [66,67,77,80,84]:
    if bytes.slice(1,33)!=key.to_ascii_buffer():continue
    if bytes[0]==66:read_buffs(bytes.slice(34))
+   elif bytes[0] in [67,80]:chat_chunk.emit(bytes[0],bytes[33],bytes.slice(34))
    else:ui.chunk(bytes[0],bytes[33],bytes.slice(34))
    continue
   var state=JSON.parse_string(bytes.get_string_from_utf8())
@@ -62,15 +112,18 @@ func poll(dt):
 func send_input(buttons,pitch,yaw):
  if port==0:return
  udp.set_dest_address("127.0.0.1",port)
- var action=actions.pop_front() if actions.size() else 0
+ var action=actions.pop_front() if actions.size() and (latest or actions[0]==9) else 0
  var code="%d %d %d %d"%action if action is Array else str(action)
- udp.put_packet(("%s %d %.5f %.5f %s"%[key,buttons,pitch,yaw,code]).to_utf8_buffer())
+ udp.put_packet(("%s %d %.5f %.5f %d %s"%[key,buttons,pitch,yaw,int(latest.get("look_id",0)),code]).to_utf8_buffer())
 
 func stop():
  if port and udp.is_bound():
   actions.assign([9])
   send_input(0,0,0)
  udp.close()
+ parts.clear()
+ fragment_id=-1
+ names=[]
  ui.reset()
  buffs.clear()
  actions.clear()
