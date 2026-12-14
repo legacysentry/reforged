@@ -29,7 +29,7 @@ def run(exe, *args):
     result.check_returncode()
     output = log.read_text(encoding="utf-8")
     if "ERROR:" in output or "Godot Engine" not in output:
-        raise RuntimeError(output[-4000:])
+        raise RuntimeError(output[:4000] + output[4000:][-4000:])
 
 
 with download("win64.exe.zip", "a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001") as editor:
