@@ -30,7 +30,7 @@ func clear() -> void:
     _mesh.clear_surfaces()
     _left=false
 
-func _first_person(cam:Camera3D,weapon:int,end:Vector3,tint:Color,known:bool) -> void:
+func _first_person(cam:Camera3D,weapon:int,end:Vector3,tint:Color) -> void:
     var zoom := clampf((69.-cam.fov)/22.,0.,1.)
     var x := .083
     if weapon==10:
@@ -39,14 +39,11 @@ func _first_person(cam:Camera3D,weapon:int,end:Vector3,tint:Color,known:bool) ->
     else:
         x*=1.-zoom
     var tip := cam.global_transform*Vector3(x,-.074+.023*zoom,-.425)
-    _enqueue(cam.global_position,tip,end,tint,known)
+    _enqueue(cam.global_position,tip,end,tint,false)
 
 func local_shot(cam:Camera3D,weapon:int,enhanced:bool) -> void:
     if weapon in [0,4,29]:return
-    _first_person(cam,weapon,cam.global_position-cam.global_basis.z*150.,ENHANCED if enhanced else PALETTE[0],false)
-
-func training_shot(cam:Camera3D,end:Vector3) -> void:
-    _first_person(cam,22,end,PALETTE[0],true)
+    _first_person(cam,weapon,cam.global_position-cam.global_basis.z*150.,ENHANCED if enhanced else PALETTE[0])
 
 func turret_shot(pivot:Vector3,tip:Vector3,end:Vector3,tint:Color) -> void:
     _enqueue(pivot,tip,end,tint,true,true)

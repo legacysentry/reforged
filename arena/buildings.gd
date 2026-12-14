@@ -9,6 +9,7 @@ var beam_material=ShaderMaterial.new()
 var drawing=false
 
 class Device:
+ var snapshot:Array=[]
  var root:Node3D
  var kind:int
  var moving:Node3D
@@ -72,6 +73,9 @@ func sync(rows:Array):
   if not b:
    b=_create(kind)
    instances[id]=b
+  # Keep local animations running, but avoid reapplying unchanged server state.
+  if b.snapshot==r:continue
+  b.snapshot=r.duplicate()
   var old=b.root.position
   b.root.position=Vector3(r[2],r[4],-r[3])/40.
   b.root.rotation.y=PI/2+deg_to_rad(r[6])
@@ -156,11 +160,11 @@ func _supply(b,cam):
  for id in range(1,33):
   if not (b.slots&(1<<(id-1))):continue
   if id==me:
-   _ribbon(p,cam.global_position-Vector3.UP*.45,COLORS[b.color],true,cam)
+   _ribbon(p,cam.global_position-Vector3.UP*.60,COLORS[b.color],true,cam)
   else:
    var f=game.fighters.actors.get(id)
    if f and f.model.visible and f.opacity>=1. and not f.dying:
-    _ribbon(p,f.model.global_position+Vector3.UP*(.88-.36*f.duck),COLORS[b.color],true,cam)
+    _ribbon(p,f.model.global_position+Vector3.UP*(.90-.45*f.duck),COLORS[b.color],true,cam)
 
 func _process(dt):
  if drawing:

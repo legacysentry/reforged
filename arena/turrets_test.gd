@@ -27,7 +27,7 @@ func run():
    var hit=g.get_world_3d().direct_space_state.intersect_ray(ray)
    ob.root.position=hit.get("position",p)
   for i in 40:await process_frame
-  root.get_texture().get_image().save_png("/tmp/watchers.png")
+  g.save_frame("/tmp/watchers.png")
  assert(g.tracers._pending.is_empty())
  # Two watchers in the courtyard. A firing animation alone must not emit anything.
  var demo=[[60,1,1180,2600,124,-20,3,0,1,1,0,3,0,0],
@@ -58,7 +58,7 @@ func run():
   for s in g.tracers._active:s.age=s.flight*.32
   g.tracers._process(.01)
   for i in 12:await process_frame
-  root.get_texture().get_image().save_png("/tmp/watcher-trails.png")
+  g.save_frame("/tmp/watcher-trails.png")
  g.tracers.clear()
  demo[0][11]=1
  demo[0][14]=38
@@ -74,5 +74,44 @@ func run():
  assert(t.instances[41].head.basis.z.normalized().is_equal_approx(Vector3.FORWARD))
  t.sync([])
  assert(t.instances.is_empty())
- print("Turrets OK")
+ # A rocket can be visible independently of its watcher.
+ var rockets=t.rockets
+ rockets.set_process(false)
+ t.sync([],[[267,0,40,120,-30,90],[-1,0,0,0,0,0],[12,NAN,0,0,0,0]])
+ assert(rockets.flights.size()==1)
+ var flight=rockets.flights[267]
+ assert(flight.pos.is_equal_approx(Vector3(0,3,-1)))
+ assert(flight.dir.is_equal_approx(Vector3(0,.5,-sqrt(.75))))
+ rockets._process(.01)
+ assert(rockets.mesh.get_surface_count()==1)
+ t.sync([],[[267,0,80,140,-30,90]])
+ rockets._process(.01)
+ assert(flight.history.size()==2)
+ assert(rockets.mesh.get_surface_count()==1)
+ t.sync([])
+ assert(not flight.visible)
+ rockets._process(.03)
+ assert(rockets.mesh.get_surface_count()==1)
+ t.sync([],[[267,0,40,120,-30,90]])
+ assert(flight.history.size()==1)
+ t.sync([],[[267,800,40,120,-30,90]])
+ assert(flight.history.size()==1)
+ t.sync([])
+ rockets._process(.01)
+ assert(not rockets.mesh.get_surface_count())
+ rockets._process(.3)
+ assert(rockets.flights.is_empty() and not rockets.mesh.get_surface_count())
+ t.sync([],[[267,0,40,120,-30,90]])
+ t.clear()
+ assert(rockets.flights.is_empty())
+ if "shot" in OS.get_cmdline_user_args():
+  var watcher=demo[0].slice(0,14)
+  watcher[11]=3
+  watcher[6]=4
+  for i in 12:
+   t.sync([watcher],[[267,watcher[2]+20+i*10,watcher[3]-8-i*3.6,watcher[4]+44,0,-20]])
+   rockets._process(.01)
+  for i in 12:await RenderingServer.frame_post_draw
+  g.save_frame("/tmp/watcher-rocket.png")
+ print("Turrets and rocket visuals OK")
  g.close_game()

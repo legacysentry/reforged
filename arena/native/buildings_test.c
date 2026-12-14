@@ -27,8 +27,8 @@ int main(void)
     Arena_AddBuilding(&l,&e);
     e.origin[0]=420;
     assert(!l.count);
-    unsigned char mine[]={5,185,0,2,1,164,1,176,255,226,255,0,0,0,0,255,127,7,8,2};
-    unsigned char feed[]={3,186,0,164,1,176,255,0,0,255,0,0,2,1,32};
+    unsigned char mine[]={3,5,185,0,2,1,164,1,176,255,226,255,0,0,0,0,255,127,7,8,2};
+    unsigned char feed[]={3,3,186,0,164,1,176,255,0,0,255,0,0,2,1,32};
     Arena_BuildingMessage(mine,sizeof mine-1);
     assert(!arena_build_fx[185].state);
     Arena_BuildingMessage(mine,sizeof mine);
@@ -50,8 +50,23 @@ int main(void)
     l.items[0].origin[0]+=2;
     Arena_AppendBuildings(frame,sizeof frame,0,&l);
     assert(!strstr(frame,"32767"));
-    unsigned char clear=4;
-    Arena_BuildingMessage(&clear,1);
+    // A complete message is [first|last, record, ...], even for a reset.
+    unsigned char stop[]={3,3,186,0,164,1,176,255,0,0,255,0,0,0};
+    Arena_BuildingMessage(stop,sizeof stop);
+    assert(!arena_build_fx[186].slots && arena_build_fx[185].state);
+    unsigned char first[]={1,3,186,0,164,1};
+    unsigned char last[]={2,176,255,0,0,255,0,0,2,1,32};
+    Arena_BuildingMessage(last,sizeof last);
+    Arena_BuildingMessage(first,sizeof first);
+    assert(!arena_build_fx[186].slots);
+    Arena_BuildingMessage(last,sizeof last);
+    assert(arena_build_fx[186].slots==UINT32_C(2147483649));
+    unsigned char oversize[47]={1};
+    Arena_BuildingMessage(oversize,sizeof oversize);
+    Arena_BuildingMessage(last,sizeof last);
+    assert(arena_build_fx[186].slots==UINT32_C(2147483649));
+    unsigned char clear[]={3,4};
+    Arena_BuildingMessage(clear,sizeof clear);
     assert(!arena_build_fx[185].state && !arena_build_fx[186].slots);
     puts("Buildings OK");
 }

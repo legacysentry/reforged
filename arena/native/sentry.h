@@ -6,15 +6,22 @@
 /* A snapshot of the studio models accepted for this frame. No radar,
  * motion records or lookups by entity index: those can outlive visibility.
  * The LegacySentry client's HUD_AddEntity has already animated the head. */
-enum { ARENA_BASE = 1, ARENA_HEAD = 2, ARENA_MAX_TURRETS = 128 };
+enum { ARENA_BASE = 1, ARENA_HEAD = 2, ARENA_MAX_TURRETS = 128, ARENA_MAX_ROCKETS = 48 };
 typedef struct {
     int id, team, parts, level, sequence, body, base_body;
     float origin[3], yaw, pitch, base_yaw, health;
 } ArenaTurret;
 
 typedef struct {
+    int id;
+    float origin[3], pitch, yaw;
+} ArenaRocket;
+
+typedef struct {
     int count;
     ArenaTurret items[ARENA_MAX_TURRETS];
+    int rocket_count;
+    ArenaRocket rockets[ARENA_MAX_ROCKETS];
 } ArenaTurrets;
 
 static void Arena_AddTurret(ArenaTurrets *list, const cl_entity_t *e)
@@ -31,6 +38,21 @@ static void Arena_AddTurret(ArenaTurrets *list, const cl_entity_t *e)
     if (!e->model || e->index <= 0 || (e->curstate.effects & EF_NODRAW) ||
         e->curstate.renderfx == kRenderFxHologram ||
         (e->curstate.rendermode != kRenderNormal && e->curstate.renderamt <= 0)) return;
+
+    /* Match CHudLs2Build::AddEntity. A visible projectile can outlive
+     * the watcher or enter view with its launcher outside the PVS. */
+    if (!strcmp(e->model->name, "models/rpgrocket.mdl")) {
+        if (list->rocket_count >= ARENA_MAX_ROCKETS) return;
+        for (int i=0; i<3; ++i)
+            if (!isfinite(e->origin[i]) || fabsf(e->origin[i]) > 65536.f) return;
+        if (!isfinite(e->angles[0]) || !isfinite(e->angles[YAW])) return;
+        ArenaRocket *r = &list->rockets[list->rocket_count++];
+        r->id = e->index;
+        memcpy(r->origin, e->origin, sizeof r->origin);
+        r->pitch = e->angles[0];
+        r->yaw = e->angles[YAW];
+        return;
+    }
 
     int part = 0, level = 0;
     for (size_t i = 0; i < sizeof(models) / sizeof(*models); ++i) {
@@ -130,6 +152,20 @@ static size_t Arena_EndPacket(char *frame, size_t cap, size_t used, const ArenaT
             s->level, s->pitch, s->sequence, s->health, s->base_yaw, s->parts, s->body, s->base_body, suffix);
         if (n < 0 || (size_t)n + 3 > cap - used) break;
         used += (size_t)n;
+    }
+    if (list && list->rocket_count) {
+        const char rockets[] = "],\"rockets\":[";
+        if (cap - used >= sizeof rockets + 2) {
+            memcpy(frame + used, rockets, sizeof rockets - 1);
+            used += sizeof rockets - 1;
+            for (int i=0; i<list->rocket_count; ++i) {
+                const ArenaRocket *r = &list->rockets[i];
+                int n = snprintf(frame + used, cap - used, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f]",
+                    i ? "," : "", r->id, r->origin[0], r->origin[1], r->origin[2], r->pitch, r->yaw);
+                if (n < 0 || (size_t)n + 3 > cap - used) break;
+                used += (size_t)n;
+            }
+        }
     }
     memcpy(frame + used, "]}", 3);
     return used + 2;

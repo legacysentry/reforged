@@ -24,6 +24,8 @@ button.primary:hover {background-color: #f6d499; color: #090f17;}
 .rows {display: flex; flex-direction: column; gap: 8px; height: 412px;}
 .row, .tabs, .pager, .footer {display: flex; flex-direction: row; align-items: center; gap: 12px;}
 .row {height: 52px;}
+#video-page {gap: 5px;}
+#video-page .row, #video-page select {height: 40px;}
 .row span {font-family: UI; font-size: 22px; color: #f8f6f1; width: 462px;}
 .row select, .key {width: 350px; height: 44px;}
 .row input {width: 262px;}

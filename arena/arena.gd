@@ -1,11 +1,12 @@
 extends Node3D
-const TRAIN=1
+const LIGHTING=preload("res://arena/ruins/lighting.gd")
 const ONLINE=2
 const NET=preload("res://arena/transport.gd")
 const MAP="de_dust2_2x2"
 var link=NET.new()
 var settings=preload("res://arena/settings.gd").new()
 var sun=DirectionalLight3D.new()
+var dust=CPUParticles3D.new()
 var mode=0
 var level=preload("res://arena/level.gd").new()
 var fighters=preload("res://arena/fighters.gd").new()
@@ -21,7 +22,6 @@ var cam=Camera3D.new()
 var chat=preload("res://arena/chat.gd").new()
 var front=preload("res://arena/front.gd").new()
 var hud=preload("res://arena/hud.gd").new()
-var practice
 var arsenal=preload("res://arena/arsenal.gd").new()
 var gear
 var secondary=preload("res://arena/secondary.gd").new()
@@ -110,9 +110,8 @@ func _ready():
   music.stream=preload("res://medieval_forest_fantasy.ogg")
   update_music()
   music.play()
- if "connect" in args:begin(ONLINE)
- elif "train" in args:begin(TRAIN)
  if "arena-shot" in args:capture()
+ elif "connect" in args:join_server()
 
 func supported(id):
  return arsenal.supports(id)
@@ -148,27 +147,37 @@ func overview():
  cam.position=Vector3(39.2,7.6,-76)
  cam.look_at(Vector3(28.6,3.4,-61.4))
 
+func save_frame(path):
+ var image=get_viewport().get_texture().get_image()
+ if get_viewport().use_hdr_2d:
+  # Convert before quantizing dark gradients to 8 bits.
+  var output=Image.create_empty(image.get_width(),image.get_height(),false,Image.FORMAT_RGB8)
+  for y in image.get_height():
+   for x in image.get_width():
+    output.set_pixel(x,y,image.get_pixel(x,y).linear_to_srgb())
+  image=output
+ image.save_png(path)
+
 func capture():
- for i in 28:await get_tree().process_frame
- get_viewport().get_texture().get_image().save_png("/tmp/citadel.png")
- begin(TRAIN)
- await get_tree().create_timer(2.8).timeout
- get_viewport().get_texture().get_image().save_png("/tmp/training.png")
+ for i in 28:await RenderingServer.frame_post_draw
+ save_frame("/tmp/citadel.png")
+ if valid:
+  hud.hide()
+  for i in 12:await RenderingServer.frame_post_draw
+  save_frame("/tmp/arena-map.png")
  close_game()
 
-func begin(next):
+func join_server():
  if not valid:return
  disconnect_session()
- status=""
- if next==ONLINE:
-  status=link.start()
-  link.actions.append("23 %d"%settings.values.effects)
-  if not status.is_empty():return
- air_max=1 if next==TRAIN else 0
+ status=link.start()
+ link.actions.append("23 %d"%settings.values.effects)
+ if not status.is_empty():return
+ air_max=0
  air_used=0
  jump_hint=0.
  secondary.reset()
- mode=next
+ mode=ONLINE
  team=0
  recoil=Vector2.ZERO
  fade=Color.TRANSPARENT
@@ -183,25 +192,11 @@ func begin(next):
  ads=0.
  yaw=0.
  pitch=0.
- if mode==TRAIN:
-  weapon=22
-  secondary.sync(22,0,90)
-  equip(22)
-  yaw=-59.
-  team=2
-  practice=preload("res://arena/practice.gd").new()
-  add_child(practice)
-  practice.setup(self)
-  cam.position=practice.spawn+Vector3.UP*.68
-  cam.rotation=Vector3(0,deg_to_rad(yaw-90.),0)
  set_menu(false)
 
 func disconnect_session():
  chat.reset()
  if mode==ONLINE:link.stop()
- if practice:
-  practice.queue_free()
-  practice=null
  fighters.clear()
  turrets.clear()
  pickups.clear()
@@ -241,6 +236,8 @@ func set_menu(open):
 
 func apply_settings():
  settings.apply_video(self)
+ dust.emitting=settings.values.quality>=1
+ dust.visible=dust.emitting
  update_music()
  if mode==ONLINE:link.actions.append("23 %d"%settings.values.effects)
 
@@ -302,11 +299,6 @@ func _unhandled_input(ev):
    if not link.ui.top():link.actions.append(20 if ev.button_index==MOUSE_BUTTON_LEFT else 21)
   return
  if code>0 and ev.pressed and not (ev is InputEventKey and ev.echo):
-  if mode==TRAIN and not menu and code in [KEY_1,KEY_3]:
-   weapon=29 if code==KEY_3 else 22
-   secondary.sync(weapon,4 if secondary.training_veil else 0,90)
-   equip(weapon)
-   return
   if mode==ONLINE and not menu and team in [1,2]:
    if code==KEY_ESCAPE and placement.current>=0 and not link.ui.top():
     link.actions.append(21)
@@ -355,12 +347,6 @@ func get_buttons():
  if jumping:mask|=2
  if hp<=0 or (mode==ONLINE and (link.ui.top() or placement.consuming_mouse())):
   secondary.release()
- elif mode==TRAIN and weapon==22:
-  if secondary.pending and reload_time<=0 and practice.cooldown<=0:
-   secondary.training_veil=not secondary.training_veil
-   secondary.sync(22,4 if secondary.training_veil else 0,90)
-   practice.cooldown=.88
-   sound("charge",-16.)
  elif secondary.pending or secondary.held:mask|=2048
  secondary.pending=false
  for k in [["duck",4],["forward",8],["back",16],["use",32],["left",512],["right",1024],["walk",4096],["reload",8192]]:
@@ -415,15 +401,9 @@ func receive(s,dt):
  fighters.sync(s.players,int(s.id),team,dt)
  impacts.sync(s,dt,fighters,death_id)
  tracers.sync(s.players,int(s.id))
- turrets.sync(s.get("turrets",[]))
+ turrets.sync(s.get("turrets",[]),s.get("rockets",[]))
  pickups.sync(s.get("pickups",[]))
  last_frame=s
-
-func _physics_process(dt):
- if not mode:return
- if mode==TRAIN and not menu:
-  buttons=read_move()
-  practice.step(dt,buttons)
 
 func _process(dt):
  hud.queue_redraw()
@@ -450,7 +430,7 @@ func _process(dt):
  equip_time=maxf(0.,equip_time-dt)
  ads=1. if secondary.zoom<1. else 0.
  cam.fov=rad_to_deg(2.*atan(tan(deg_to_rad(settings.values.fov*.5))*secondary.zoom))
- cam.rotation=Vector3(deg_to_rad(-pitch-recoil.y)+(.012*kick if mode==TRAIN else 0.),deg_to_rad(yaw+recoil.x-90.),0)
+ cam.rotation=Vector3(deg_to_rad(-pitch-recoil.y),deg_to_rad(yaw+recoil.x-90.),0)
  if trace_pending:
   trace_pending=false
   var pierce=link.buffs.has(1) and link.buffs[1][0]>Time.get_ticks_msec()
@@ -468,57 +448,17 @@ func effect():
  kick=1.
  sound("aether",-17. if secondary.enabled and weapon in [16,22] else -7.)
 
-func impact(end):
- tracers.training_shot(cam,end)
- effect()
- sparks(end,"78f8ed",8,.16)
- if marker>0:sound("confirm",-11.)
-
 func lighting():
- if DisplayServer.get_name()!="headless" and DisplayServer.has_feature(DisplayServer.FEATURE_HDR_OUTPUT) and DisplayServer.window_is_hdr_output_supported():
-  get_window().hdr_output_requested=true
- var env=Environment.new()
+ var env=LIGHTING.daylight(LIGHTING.noise_texture())
  cam.environment=env
- var heavens=Sky.new()
- var sky_material=ShaderMaterial.new()
- sky_material.shader=preload("res://night.gdshader")
- heavens.process_mode=Sky.PROCESS_MODE_REALTIME
- heavens.sky_material=sky_material
- env.sky=heavens
- env.background_mode=Environment.BG_SKY
- env.background_color=Color("516581")
- env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
- env.ambient_light_color=Color("a3c4eb")
- env.ambient_light_energy=.72
- env.ssao_enabled=true
- env.ssao_radius=.91
- env.ssao_intensity=2.15
- env.ssao_light_affect=.33
- env.ssao_detail=1.1
- env.ssr_enabled=false
- env.ssr_max_steps=48
- env.ssil_enabled=true
- env.sdfgi_enabled=false
- env.sdfgi_energy=.57
- env.sdfgi_read_sky_light=false
- env.sdfgi_cascades=4
- env.sdfgi_min_cell_size=.25
- env.volumetric_fog_enabled=true
- env.volumetric_fog_density=.0053
+ # Keep distant players readable across the longer sight lines of the BSP.
+ env.volumetric_fog_density=.006
  env.volumetric_fog_length=70.
- env.volumetric_fog_anisotropy=.34
- env.volumetric_fog_albedo=Color("466080")
- env.glow_enabled=true
- env.glow_bloom=.022
- env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+ env.ssr_max_steps=48
  env.adjustment_enabled=true
- env.adjustment_contrast=1.01
- env.adjustment_saturation=1.03
+ LIGHTING.grade(self)
  add_child(sun)
- sun.rotation_degrees=Vector3(-54,-121,0)
- sun.light_color=Color("e1e9ff")
- sun.light_energy=2.37
- sun.light_angular_distance=2.25
+ LIGHTING.daylight_sun(sun)
  sun.light_volumetric_fog_energy=.45
  sun.shadow_bias=.025
  sun.shadow_normal_bias=.58
@@ -527,6 +467,31 @@ func lighting():
  sun.shadow_opacity=.86
  sun.shadow_enabled=true
  sun.directional_shadow_max_distance=70
+ # Emit in world space so the dust does not rotate with the camera.
+ cam.add_child(dust)
+ dust.local_coords=false
+ dust.amount=180
+ dust.lifetime=4.
+ dust.preprocess=4.
+ dust.emission_shape=CPUParticles3D.EMISSION_SHAPE_SPHERE
+ dust.emission_sphere_radius=9.
+ dust.gravity=Vector3(.026,.015,0)
+ dust.initial_velocity_max=.18
+ dust.scale_amount_min=.004
+ dust.scale_amount_max=.014
+ dust.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ var grain=SphereMesh.new()
+ grain.radial_segments=6
+ grain.rings=3
+ var mat=StandardMaterial3D.new()
+ mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+ mat.albedo_color=Color("ffcf85")
+ mat.distance_fade_mode=BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+ mat.distance_fade_min_distance=1.5
+ mat.distance_fade_max_distance=3.
+ grain.material=mat
+ dust.mesh=grain
+
 func finish_model(ob):
  for part in ob.find_children("*","MeshInstance3D"):
   for idx in part.mesh.get_surface_count():

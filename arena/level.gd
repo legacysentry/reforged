@@ -25,11 +25,15 @@ var _positions := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _uv := PackedVector2Array()
 var _tags := PackedVector2Array()
+var _indices := PackedInt32Array()
 var _collision := PackedVector3Array()
 var _candidates: Array[Vector3] = []
 var _lights: Array[OmniLight3D] = []
 var _clock := 0.0
 var _crowns := {}
+var _details := preload("res://arena/keep_details.gd").new()
+var _ground := preload("res://arena/keep_ground.gd").new()
+var _plants := preload("res://arena/keep_plants.gd").new()
 
 func _point(b: PackedByteArray, o: int) -> Vector3:
 	return Vector3(b.decode_float(o),b.decode_float(o+8),-b.decode_float(o+4))
@@ -77,6 +81,7 @@ func _read(b: PackedByteArray) -> bool:
 	return true
 
 func _vertex(pos: Vector3,n: Vector3,tex: Vector2,kind: int) -> void:
+	_indices.append(_positions.size())
 	_positions.append(pos)
 	_normals.append(n)
 	_uv.append(tex)
@@ -121,6 +126,13 @@ func _face(i: int) -> bool:
 		_candidates.append_array([center,n])
 	if absf(n.y)>.65 and kind==WINDOW: kind=STONE
 	if n.y>.65 and kind==STONE: kind=PAVING
+	elif n.y<=.65 and kind in [PAVING,PATH]: kind=STONE
+	if kind==PATH: _ground.face(pts,n)
+	if kind==PAVING: _ground.scatter(pts)
+	# Decoration receives only the visible surface. Collision stays BSP-only.
+	if kind != HIDDEN:
+		_details.face(pts,n,coords,kind)
+		_plants.face(pts,n,coords,kind)
 	for j in range(1,count-1):
 		var cross := (pts[j]-pts[0]).cross(pts[j+1]-pts[0]).dot(n)
 		if absf(cross)<.000001: continue
@@ -142,8 +154,15 @@ func _profile(base: Vector3, profile: PackedVector2Array, sides: int, kind: int)
 			var r := base+b*hi.x+Vector3.UP*hi.y
 			var s := base+a*hi.x+Vector3.UP*hi.y
 			var normal := (s-p).cross(b-a).normalized()
-			for pt in [p,q,r,p,r,s]:
+			# Reuse both diagonal vertices across the depth, shadow and colour passes.
+			# At a pointed end, one of the triangles has zero area.
+			var first := _positions.size()
+			for pt in ([p,r,s] if lo.x==0. else [p,q,r]):
 				_vertex(pt,normal,Vector2(pt.distance_to(base),pt.y-base.y),kind)
+			if lo.x!=0. and hi.x!=0.:
+				_indices.append(first)
+				_indices.append(first+2)
+				_vertex(s,normal,Vector2(s.distance_to(base),s.y-base.y),kind)
 
 func _battlement(center: Vector3,n: Vector3,y: float,width: float) -> void:
 	var right := n.cross(Vector3.UP)
@@ -173,6 +192,9 @@ func _torch(p: Vector3,wall: Vector3) -> void:
 	torches.append(p)
 	_profile(p,[Vector2(0,-.8),Vector2(.07,-.63),Vector2(.048,-.36),Vector2(.19,-.18),Vector2(.16,-.16),Vector2(.21,-.03),Vector2(.21,0),Vector2(0,.01)],10,IRON)
 	_profile(p,[Vector2(.13,0),Vector2(.16,.12),Vector2(.1,.32),Vector2(.06,.45),Vector2(0,.68)],10,FLAME)
+	for side in [-1,1]:
+		var offset := Vector3(side*.1, .02, side*.05)
+		_profile(p+offset,[Vector2(.065,0),Vector2(.082,.13),Vector2(.032,.24),Vector2(0,.37+.09*side)],6,FLAME)
 	if wall==Vector3.ZERO:
 		_profile(p,[Vector2(.025,.55),Vector2(.025,3.4)],6,IRON)
 	else:
@@ -214,6 +236,7 @@ func load_map(path: String) -> bool:
 		if not nearby and torches.size()<48: _torch(p+n*.31,n)
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_INDEX]=_indices
 	a[Mesh.ARRAY_VERTEX]=_positions
 	a[Mesh.ARRAY_NORMAL]=_normals
 	a[Mesh.ARRAY_TEX_UV]=_uv
@@ -222,12 +245,16 @@ func load_map(path: String) -> bool:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
 	var mat := ShaderMaterial.new()
 	mat.shader=preload("res://arena/keep.gdshader")
-	mat.set_shader_parameter("wear",preload("res://wear.png"))
+	preload("res://arena/keep_materials.gd").configure(mat)
 	mesh.surface_set_material(0,mat)
 	var keep := MeshInstance3D.new()
 	keep.mesh=mesh
 	keep.name="Citadel"
 	add_child(keep)
+	_details.finish(self,mat)
+	_plants.finish(self,_ground.tufts)
+	_ground.tufts.clear()
+	_ground.finish(self)
 	var solid := StaticBody3D.new()
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(_collision)
@@ -236,6 +263,7 @@ func load_map(path: String) -> bool:
 	solid.add_child(collider)
 	add_child(solid)
 	_lumps.clear()
+	_indices.clear()
 	_positions.clear()
 	_normals.clear()
 	_uv.clear()

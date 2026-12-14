@@ -38,7 +38,7 @@ func setup(parent):
  await get_tree().process_frame
  await get_tree().process_frame
  ready_ui=true
- for id in ["start","local","options","exit"]:
+ for id in ["start","leave","options","exit"]:
   var button=menu.get_element_by_id(id)
   var ornament_layer=Control.new()
   ornament_layer.mouse_filter=MOUSE_FILTER_IGNORE
@@ -129,11 +129,9 @@ func refresh():
  menu.visible=tab==""
  if not ready_ui:return
  var play=menu.get_element_by_id("start")
- var other=menu.get_element_by_id("local")
  play.text="Продолжить" if game.mode else "Войти на сервер"
- other.text="Выйти из матча" if game.mode else "Тренировка с ботами"
+ menu.get_wrapper_by_id("leave").visible=game.mode==game.ONLINE
  play.disabled=not game.valid
- other.disabled=not game.valid
  queue_redraw()
 
 func _process(dt):
@@ -151,10 +149,9 @@ func action(id):
  match id:
   "start":
    if game.mode:game.set_menu(false)
-   else:game.begin(game.ONLINE)
-  "local":
-   if game.mode:game.disconnect_session()
-   else:game.begin(game.TRAIN)
+   else:game.join_server()
+  "leave":
+   if game.mode==game.ONLINE:game.disconnect_session()
   "exit":game.close_game()
   "options":
    values=game.settings.values.duplicate()
@@ -279,11 +276,10 @@ func button_detail(id,b):
   "start":
    b.draw_polyline(PackedVector2Array([p+Vector2(-11,-13),p+Vector2(7,0),p+Vector2(-11,13),p+Vector2(-6,0),p+Vector2(-11,-13)]),c,2.,true)
    b.draw_polyline(PackedVector2Array([p+Vector2(4,-11),p+Vector2(15,0),p+Vector2(4,11)]),c,2.,true)
-  "local":
-   for radius in [6,12]:b.draw_arc(p,radius,0,TAU,36,c,2.,true)
-   for i in 4:
-    var d=Vector2.RIGHT.rotated(i*PI*.5)
-    b.draw_line(p+d*9,p+d*16,c,2.,true)
+  "leave":
+   b.draw_polyline(PackedVector2Array([p+Vector2(1,-13),p+Vector2(-12,-13),p+Vector2(-12,13),p+Vector2(1,13)]),c,2.,true)
+   b.draw_line(p+Vector2.LEFT*4,p+Vector2.RIGHT*15,c,2.,true)
+   b.draw_polyline(PackedVector2Array([p+Vector2(7,-8),p+Vector2(15,0),p+Vector2(7,8)]),c,2.,true)
   "options":
    for i in 3:
     var origin=p+Vector2(0,-10+i*10)
@@ -349,7 +345,8 @@ func _draw():
  text(111,229,"Legacy",82,IVORY,serif)
  text(111,313,"Sentry",82,GOLD,serif)
  ornament(118,360,420)
- text(116,775,"ЛОКАЛЬНАЯ ТРЕНИРОВКА" if game.mode==1 else game.NET.PROD,20,IVORY)
- text(116,810,"de_dust2_2x2",18,SILVER)
+ var server_y=775 if game.mode else 699
+ text(116,server_y,game.NET.PROD,20,IVORY)
+ text(116,server_y+35,"de_dust2_2x2",18,SILVER)
  if game.status!="":
-  draw_multiline_string(ui,Vector2(116,845),game.status,HORIZONTAL_ALIGNMENT_LEFT,780,17,2,Color("ffb098"))
+  draw_multiline_string(ui,Vector2(116,server_y+70),game.status,HORIZONTAL_ALIGNMENT_LEFT,780,17,2,Color("ffb098"))

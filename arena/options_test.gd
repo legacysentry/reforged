@@ -35,6 +35,16 @@ func run():
  assert(f.tab=="video")
  var video=f.form.get_element_by_id("quality")
  assert(video is OptionButton and video.item_count==3)
+ var fsr=f.form.get_element_by_id("fsr")
+ assert(fsr is OptionButton and fsr.selected==0 and fsr.item_count==2)
+ assert(f.form.get_element_by_id("brightness").get_global_rect().end.y<f.form.get_element_by_id("apply").get_global_rect().position.y)
+ var show_fps=f.form.get_element_by_id("show_fps")
+ assert(show_fps.selected==0 and not g.hud.fps_label.visible)
+ show_fps.select(1)
+ show_fps.item_selected.emit(1)
+ assert(not g.hud.fps_label.visible)
+ fsr.select(1)
+ fsr.item_selected.emit(1)
  video.select(0)
  video.item_selected.emit(0)
  await click(f.form.get_element_by_id("mouse"))
@@ -49,13 +59,31 @@ func run():
  await click(f.form.get_element_by_id("apply"))
  assert(not f.tab and g.settings.binds.jump==KEY_J and not g.cam.environment.ssao_enabled)
  var saved=load("res://arena/settings.gd").new(path)
+ assert(saved.values.fsr==1)
+ assert(saved.values.show_fps==1 and g.hud.fps_label.is_visible_in_tree())
+ assert(g.hud.fps_label.text.ends_with(" FPS"))
+ saved.apply_scaling(g)
+ var active=saved.scaler
+ saved.apply_scaling(g)
+ assert(is_instance_valid(active) and saved.scaler==active)
+ root.scaling_3d_scale=.75
+ saved.values.fsr=0
+ saved.apply_scaling(g)
+ assert(not is_instance_valid(active) and root.scaling_3d_scale==1.)
  assert(saved.values.sensitivity==150 and saved.binds.jump==KEY_J)
  await click(f.menu.get_element_by_id("options"))
  await click(f.form.get_element_by_id("reset"))
+ assert(f.form.get_element_by_id("fsr").selected==0)
  await click(f.form.get_element_by_id("cancel"))
+ assert(g.settings.values.fsr==1 and g.hud.fps_label.visible)
  assert(g.settings.binds.jump==KEY_J)
- await click(f.menu.get_element_by_id("local"))
- assert(g.mode==g.TRAIN and not g.menu and not f.visible)
+ # Exercise the live input path without starting the adapter.
+ g.mode=g.ONLINE
+ g.team=2
+ g.last_frame={"team_menu":false}
+ g.set_menu(false)
+ await process_frame
+ assert(not g.menu and not f.visible)
  assert(is_equal_approx(g.cam.fov,80.))
  key(KEY_SPACE)
  assert(not g.read_move()&2)
@@ -65,7 +93,8 @@ func run():
  key(KEY_J,false)
  key(KEY_ESCAPE)
  assert(g.menu and f.visible)
- await click(f.menu.get_element_by_id("local"))
+ await process_frame
+ await click(f.menu.get_element_by_id("leave"))
  assert(g.mode==0 and g.menu)
  DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
  print("GTML menu clicks, tabs, apply, cancel, pause and live remapping OK")

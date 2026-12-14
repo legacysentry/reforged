@@ -39,7 +39,7 @@ func run():
         root.get_texture().get_image().save_png("/tmp/tracer.png")
     for i in 40:fx._process(.016)
     assert(fx._active.is_empty() and not fx._mesh.get_surface_count())
-    fx.training_shot(cam,cam.global_position-cam.global_basis.z)
+    fx.local_shot(cam,22,false)
     fx.local_shot(cam,10,true)
     assert(fx._pending.size()==2)
     fx.clear()

@@ -1,10 +1,10 @@
 extends RefCounted
 
 signal applied
-const DEFAULTS={"window":0,"resolution":0,"vsync":1,"msaa":1,"quality":2,"fps":0,
+const DEFAULTS={"window":0,"resolution":0,"vsync":1,"fsr":0,"msaa":1,"quality":2,"fps":0,"show_fps":0,
  "brightness":100,"music":70,"effects":100,"sensitivity":100,"invert":0,"fov":69,"crosshair":0}
-const RANGES={"window":[0,1],"resolution":[0,4],"vsync":[0,1],"msaa":[0,3],"quality":[0,2],
- "fps":[0,5],"brightness":[60,150],"music":[0,100],"effects":[0,100],
+const RANGES={"window":[0,1],"resolution":[0,4],"vsync":[0,1],"fsr":[0,1],"msaa":[0,3],"quality":[0,2],
+ "fps":[0,5],"show_fps":[0,1],"brightness":[60,150],"music":[0,100],"effects":[0,100],
  "sensitivity":[10,300],"invert":[0,1],"fov":[55,90],"crosshair":[0,3]}
 const KEYS={"forward":KEY_W,"back":KEY_S,"left":KEY_A,"right":KEY_D,"jump":KEY_SPACE,
  "duck":KEY_CTRL,"walk":KEY_SHIFT,"use":KEY_E,"fire":-1,"alt":-2,"reload":KEY_R,
@@ -22,6 +22,7 @@ var values=DEFAULTS.duplicate()
 var binds=KEYS.duplicate()
 var path:String
 var last_display=Vector2i(-1,-1)
+var scaler:Node
 
 func _init(file="user://arena.cfg"):
  path=file
@@ -95,16 +96,27 @@ func mapped(ev)->int:
 func binding(id:String)->String:
  return key_name(binds[id])
 
+func apply_scaling(game):
+ if not values.fsr or "arena-shot" in OS.get_cmdline_user_args():
+  if is_instance_valid(scaler):
+   scaler.free()
+   scaler=null
+ elif not is_instance_valid(scaler):
+  scaler=preload("res://arena/adaptive_resolution.gd").new()
+  game.add_child(scaler)
+
 func apply_video(game):
  var env:Environment=game.cam.environment
  env.adjustment_brightness=values.brightness*.01
  env.ssao_enabled=values.quality>=1
  env.ssil_enabled=values.quality>=2
+ env.ssr_enabled=values.quality>=2
  env.volumetric_fog_enabled=values.quality>=1
  game.sun.directional_shadow_max_distance=[30.,48.,70.][values.quality]
  var window:Window=game.get_window()
  if DisplayServer.get_name()=="headless":return
  window.msaa_3d=values.msaa
+ apply_scaling(game)
  Engine.max_fps=LIMITS[values.fps]
  DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if values.vsync else DisplayServer.VSYNC_DISABLED)
  var display=Vector2i(values.window,values.resolution)

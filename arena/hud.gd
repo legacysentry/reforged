@@ -5,12 +5,42 @@ const WHITE=Color("f1e8d8")
 const INK=Color("08101bf0")
 var game
 var sans=SystemFont.new()
+var fps_label=Label.new()
+var last_fps=-1
 
 func setup(parent):
  game=parent
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  mouse_filter=MOUSE_FILTER_IGNORE
  sans.font_names=["Avenir Next","Arial","DejaVu Sans"]
+
+ add_child(fps_label)
+ fps_label.mouse_filter=MOUSE_FILTER_IGNORE
+ fps_label.z_index=10
+ fps_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+ fps_label.position=Vector2(size.x-136,16)
+ fps_label.size=Vector2(112,36)
+ fps_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ fps_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ fps_label.add_theme_font_override("font",sans)
+ fps_label.add_theme_font_size_override("font_size",19)
+ fps_label.add_theme_color_override("font_color",ICE)
+ var box=StyleBoxFlat.new()
+ box.bg_color=INK
+ fps_label.add_theme_stylebox_override("normal",box)
+ game.settings.applied.connect(update_fps_visibility)
+ update_fps_visibility()
+
+func update_fps_visibility():
+ fps_label.visible=bool(game.settings.values.show_fps)
+ set_process(fps_label.visible)
+ if fps_label.visible:_process(0.)
+
+func _process(_dt):
+ var fps=Engine.get_frames_per_second()
+ if fps!=last_fps:
+  last_fps=fps
+  fps_label.text="%d FPS"%fps
 
 func text_at(x,y,s,px,c=WHITE,face=null):
  draw_string(face if face else sans,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,c)
@@ -19,32 +49,31 @@ func center(y,s,px,c=WHITE):
  draw_string(sans,Vector2(0,y),s,HORIZONTAL_ALIGNMENT_CENTER,1600,px,c)
 
 func _draw():
- if not game or game.menu:return
- if game.mode==2 and game.last_frame.is_empty():
+ if not game or game.menu or game.mode!=game.ONLINE:return
+ if game.last_frame.is_empty():
   draw_rect(Rect2(0,0,1600,900),Color("0612219c"))
   center(433,"Подключение к LegacySentry",33,GOLD)
   center(482,game.NET.PROD+"     ·     Esc   Меню",21)
   return
  if game.secondary.scoped:draw_scope()
- if game.mode==2 and game.fade.a>0:draw_rect(Rect2(0,0,1600,900),game.fade)
+ if game.fade.a>0:draw_rect(Rect2(0,0,1600,900),game.fade)
  if game.damage>0:
   for i in 28:
    var k=i*4
    draw_rect(Rect2(k,k,1600-k*2,900-k*2),Color(.99,.06,.02,game.damage*(1.-i/28.)),false,4)
- var tag="ТРЕНИРОВКА" if game.mode==1 else ("ЛАЗУРЬ   /   CT" if game.team==2 else "БАГРЯНЕЦ   /   T")
+ var tag="ЛАЗУРЬ   /   CT" if game.team==2 else "БАГРЯНЕЦ   /   T"
  draw_rect(Rect2(555,16,490,48),INK)
  center(48,"%s     ◆     СЧЁТ   %d"%[tag,game.frags],19,GOLD)
- if game.mode==2:
-  if game.team not in [1,2] or game.last_frame.get("team_menu",false):
-   draw_rect(Rect2(420,354,760,140),INK)
-   center(408,"Выбор стороны",28,GOLD)
-   center(459,"1   Багрянец (T)       2   Лазурь (CT)       3   Автовыбор",22)
-   return
-  draw_server_menu()
-  if game.hp>0:draw_buffs()
-  if not game.supported(game.weapon) and not game.link.ui.top():
-   draw_rect(Rect2(360,80,880,48),INK)
-   center(111,game.settings.binding("guns")+"   Оружие       1   Основное       2   Пистолет",19)
+ if game.team not in [1,2] or game.last_frame.get("team_menu",false):
+  draw_rect(Rect2(420,354,760,140),INK)
+  center(408,"Выбор стороны",28,GOLD)
+  center(459,"1   Багрянец (T)       2   Лазурь (CT)       3   Автовыбор",22)
+  return
+ draw_server_menu()
+ if game.hp>0:draw_buffs()
+ if not game.supported(game.weapon) and not game.link.ui.top():
+  draw_rect(Rect2(360,80,880,48),INK)
+  center(111,game.settings.binding("guns")+"   Оружие       1   Основное       2   Пистолет",19)
  if game.hp<=0:
   center(450,"Ожидание возрождения",29,GOLD)
   return

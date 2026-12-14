@@ -229,6 +229,7 @@ static void Arena_Begin( void )
 {
     arena.placement[0] = 0;
     arena.buildings.count = 0;
+    arena.turrets.rocket_count = 0;
     if (cls.state != ca_active) Arena_ResetBuildings();
     arena.count = arena.fade = arena.turrets.count = arena.pickups.count = arena.portals.count = 0;
     arena.camera = false;
@@ -390,11 +391,11 @@ static void Arena_Send( void )
             arena.flinch[i], e->curstate.animtime);
     }
     if (used < 0 || used >= sizeof(frame)) return;
-    size_t filled = Arena_AppendPickups(frame, sizeof(frame)-34144, used, active ? &arena.pickups : NULL);
+    size_t filled = Arena_AppendPickups(frame, sizeof(frame)-37144, used, active ? &arena.pickups : NULL);
     if (!filled) return;
-    filled = Arena_AppendPortals(frame, sizeof(frame)-28000, filled, active ? &arena.portals : NULL);
+    filled = Arena_AppendPortals(frame, sizeof(frame)-31000, filled, active ? &arena.portals : NULL);
     if (!filled) return;
-    filled = Arena_AppendBuildings(frame, sizeof(frame)-16000, filled, active ? &arena.buildings : NULL);
+    filled = Arena_AppendBuildings(frame, sizeof(frame)-19000, filled, active ? &arena.buildings : NULL);
     if (!filled) return;
     size_t bytes = Arena_EndPacket(frame, sizeof(frame), filled, active ? &arena.turrets : NULL);
     if (bytes) Arena_SendFrame(frame, bytes);

@@ -16,8 +16,43 @@ typedef struct {
 
 #include "sentry.h"
 
+static void check_rockets(void)
+{
+    ArenaTurrets list = {0};
+    Model model = {"models/rpgrocket.mdl"};
+    cl_entity_t e = {.index=267, .model=&model, .origin={-130,54,18}, .angles={-30,65,0}};
+    e.curstate.effects = EF_NODRAW;
+    Arena_AddTurret(&list, &e);
+    e.curstate.effects = 0;
+    e.origin[0] = NAN;
+    Arena_AddTurret(&list, &e);
+    assert(!list.rocket_count);
+    e.origin[0] = -130;
+    Arena_AddTurret(&list, &e);
+    assert(!list.count && list.rocket_count==1);
+    const char prefix[] = "{\"players\":[";
+    char buf[5000] = "{\"players\":[";
+    const char expected[] = "{\"players\":[],\"turrets\":[],\"rockets\":[[267,-130.00,54.00,18.00,-30.00,65.00]]}";
+    size_t n = Arena_EndPacket(buf, sizeof buf, strlen(prefix), &list);
+    assert(n==strlen(expected) && !strcmp(buf,expected));
+    for (size_t cap=strlen(prefix); cap<=sizeof expected; ++cap) {
+        n = Arena_EndPacket(buf, cap, strlen(prefix), &list);
+        assert(!n || (n<cap && (!strcmp(buf,expected) ||
+            !strcmp(buf,"{\"players\":[],\"turrets\":[]}") ||
+            !strcmp(buf,"{\"players\":[],\"turrets\":[],\"rockets\":[]}"))));
+    }
+    for (int i=0; i<ARENA_MAX_ROCKETS; ++i) {
+        e.index++;
+        Arena_AddTurret(&list,&e);
+    }
+    assert(list.rocket_count==ARENA_MAX_ROCKETS);
+    n = Arena_EndPacket(buf,sizeof buf,strlen(prefix),NULL);
+    assert(n && !strstr(buf,"\"rockets\""));
+}
+
 int main(void)
 {
+    check_rockets();
     ArenaTurrets list = {0};
     Model base = {"models/ls2/sentry_base_v3.mdl"}, head = {"models/ls2/sentry4_v3.mdl"};
     cl_entity_t e = {.index=110, .model=&base, .origin={-130,54,18}, .angles={0,65,0},

@@ -11,7 +11,7 @@ for engine in /Applications/Godot.app/Contents/MacOS/Godot \
             print 'Подготовка интерфейса GTML…'
             "$engine" --headless --path "$PWD" --import
         fi
-        for asset in arena/*.glb arena/arsenal/*.glb(N) sentinel.glb wear.png aether.wav confirm.wav charge.wav medieval_forest_fantasy.ogg; do
+        for asset in arena/*.glb arena/arsenal/*.glb(N) arena/ruins/pbr/*.jpg sentinel.glb wear.png aether.wav confirm.wav medieval_forest_fantasy.ogg; do
             cache=(.godot/imported/"${asset:t}"-*.md5(N))
             if (( ! ${#cache} )) || [[ "$asset" -nt "${cache[1]}" ]]; then
                 print 'Подготовка игровых ресурсов…'
@@ -24,7 +24,7 @@ for engine in /Applications/Godot.app/Contents/MacOS/Godot \
         for src in "$native"/{build.sh,arena.inc,arena.h,sentry.h,pickups.h,portals.h,buildings.h,patch.py}; do
             if [[ ! -x "$native/.cache/game/xash3d" || "$src" -nt "$adapter" ]]; then
                 print 'Подготовка игрового клиента LegacySentry…'
-                /bin/bash "$native/build.sh" || print -u2 'Сборка не удалась. Доступна локальная тренировка при наличии карты.'
+                /bin/bash "$native/build.sh" || print -u2 'Сборка не удалась. Для подключения нужен игровой клиент LegacySentry.'
                 break
             fi
         done

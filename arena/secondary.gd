@@ -1,10 +1,8 @@
 extends RefCounted
 ## Mirrors the active item in LegacySentry's client snapshot.
-## Local training only has the Sentinel and blade.
 const FLAGS={16:1,17:2,22:4,15:16}
 var item=-1
 var enabled=false
-var training_veil=false
 var transition=0.
 var zoom=1.
 var scoped=false
@@ -17,7 +15,6 @@ func release():
 
 func reset():
  release()
- training_veil=false
  sync(-1,0,90)
 
 func sync(id:int,state:int,fov:float):

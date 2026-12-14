@@ -1,6 +1,14 @@
 extends SceneTree
 const Options=preload("res://arena/settings.gd")
 func _initialize():
+ const Scale=preload("res://arena/adaptive_resolution.gd")
+ assert(Scale.next_scale(1.,1648,30.,60.,false)==.65)
+ assert(Scale.next_scale(1.,1648,16.,60.,false)==1.)
+ assert(Scale.next_scale(1.,900,30.,60.,false)==1.)
+ assert(Scale.next_scale(.55,900,8.,60.,true)==1.)
+ assert(Scale.next_scale(.55,1648,25.,60.,false)==.55)
+ assert(Scale.next_scale(.75,1648,8.,60.,false)==.75)
+ assert(Scale.next_scale(.75,1648,8.,60.,true)==.8)
  var path="user://arena-settings-%d.cfg"%OS.get_process_id()
  var a=Options.new(path)
  assert(a.window_size(Vector2i(3456,2104),0)==Vector2i(2928,1647))

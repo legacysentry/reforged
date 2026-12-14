@@ -30,3 +30,6 @@ lights_and_shadows/positional_shadow/soft_shadow_filter_quality=2
 lights_and_shadows/positional_shadow/atlas_size=4096
 lights_and_shadows/contact_shadow/enabled=true
 lights_and_shadows/contact_shadow/shadow_length=0
+environment/ssao/quality=1
+environment/ssil/quality=1
+environment/ssil/blur_passes=2

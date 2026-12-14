@@ -9,33 +9,20 @@ func right(g,pressed):
 func run():
  var g=preload("res://arena/arena.tscn").instantiate()
  root.add_child(g)
- g.begin(g.TRAIN)
- g.captured=false
- g.practice.bots.clear()
- g.set_physics_process(false)
- g.cam.position=Vector3(32,4.9,-70)
- g.yaw=-1.
- g.pitch=2.
- g.equip_time=0.
- right(g,true)
- right(g,false)
- g.read_move()
- g._process(1.)
- assert(g.secondary.enabled and g.gear.get_node("Veil").visible)
- assert(is_equal_approx(g.cam.fov,69.))
- if "shot" in OS.get_cmdline_user_args():
-  for i in 18:await process_frame
-  root.get_texture().get_image().save_png("/tmp/veil.png")
- g.mode=g.ONLINE
  g.set_process(false)
- g.last_frame={"team_menu":false}
+ g.settings.binds=g.settings.KEYS.duplicate()
+ g.settings.values.fov=69
+ g.mode=g.ONLINE
+ g.set_menu(false)
+ var s={"map":g.MAP,"eye":[1280,2800,196],"angles":[2,-1,0],"aim":[2,-1],
+ "hp":100,"weapon":22,"clip":30,"ammo":30,"team":2,"id":1,"dead":false,
+ "reloading":false,"fade":[0,0,0,0],"players":[]}
  for id in [16,17,15,22,18,3,8,27,28,29]:
-  g.weapon=id
-  g.clip=10 if id==18 else (12 if id==16 else 30)
-  g.reserve=30
-  g.equip(id)
-  var fov=40 if id in [18,3] else (55 if id in [8,27] else 90)
-  g.secondary.sync(id,23,fov)
+  s.weapon=id
+  s.clip=10 if id==18 else (12 if id==16 else 30)
+  s.fov=40 if id in [18,3] else (55 if id in [8,27] else 90)
+  s.weapon_state=23
+  g.receive(s.duplicate(),.016)
   right(g,true)
   right(g,false)
   assert(g.read_move()&2048)
@@ -53,7 +40,9 @@ func run():
   if "shot" in OS.get_cmdline_user_args() and id in [16,18,8]:
    for i in 12:await process_frame
    root.get_texture().get_image().save_png("/tmp/secondary-%d.png"%id)
-  g.secondary.sync(id,0,90)
+  s.weapon_state=0
+  s.fov=90
+  g.receive(s.duplicate(),.016)
   g._process(1.)
   assert(is_equal_approx(g.cam.fov,69.) and not g.secondary.enabled)
   if id in [16,22]:assert(not g.gear.get_node("Veil").visible)
@@ -62,5 +51,5 @@ func run():
  assert(g.read_move()==0)
  g.set_menu(false)
  assert(not g.read_move()&2048)
- print("Secondary input, item modes, scope and training veil OK")
+ print("Secondary input, item modes, scope and server veil OK")
  g.close_game()

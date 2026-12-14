@@ -15,8 +15,17 @@ typedef struct {
 } ArenaBuildFX;
 static ArenaBuildFX arena_build_fx[ARENA_BUILD_IDS];
 
+// LsBuild uses the same first/last fragment flags as the other LS2 streams.
+// The longest record we consume is 13 bytes plus 32 dispenser recipients.
+static struct {
+    unsigned char bytes[13+32];
+    size_t used;
+    int receiving;
+} arena_build_packet;
+
 static void Arena_ResetBuildings(void)
 {
+    arena_build_packet.receiving = 0;
     memset(arena_build_fx, 0, sizeof arena_build_fx);
 }
 
@@ -25,7 +34,7 @@ static unsigned Arena_BuildWord(const unsigned char *p)
     return p[0] | (unsigned)p[1]<<8;
 }
 
-static void Arena_BuildingMessage(const unsigned char *data, size_t len)
+static void Arena_BuildingRecord(const unsigned char *data, size_t len)
 {
     if (!data || !len) return;
     if (len==1 && *data==4) { Arena_ResetBuildings(); return; }
@@ -49,6 +58,31 @@ static void Arena_BuildingMessage(const unsigned char *data, size_t len)
             if (data[i]>=1 && data[i]<=32) fx.slots|=UINT32_C(1)<<(data[i]-1);
     } else return;
     arena_build_fx[id]=fx;
+}
+
+static void Arena_BuildingMessage(const unsigned char *data, size_t len)
+{
+    if (!data || !len || (data[0] & ~3u)) {
+        arena_build_packet.receiving = 0;
+        return;
+    }
+    unsigned flags = *data++;
+    --len;
+    if (flags & 1) {
+        arena_build_packet.used = 0;
+        arena_build_packet.receiving = 1;
+    }
+    if (!arena_build_packet.receiving) return;
+    if (len > sizeof arena_build_packet.bytes - arena_build_packet.used) {
+        arena_build_packet.receiving = 0;
+        return;
+    }
+    memcpy(arena_build_packet.bytes + arena_build_packet.used, data, len);
+    arena_build_packet.used += len;
+    if (flags & 2) {
+        arena_build_packet.receiving = 0;
+        Arena_BuildingRecord(arena_build_packet.bytes, arena_build_packet.used);
+    }
 }
 
 typedef struct {

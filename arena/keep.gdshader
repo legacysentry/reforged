@@ -1,6 +1,16 @@
 shader_type spatial;
 
 uniform sampler2D wear : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_diff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D wall_nor : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D wall_arm : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D sand_diff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D sand_nor : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D sand_arm : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D turf_diff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D turf_nor : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D turf_arm : repeat_enable, filter_linear_mipmap_anisotropic;
+#include "res://arena/soil.gdshaderinc"
 varying vec3 world;
 varying vec3 face;
 
@@ -9,7 +19,7 @@ void vertex() {
 	face=NORMAL;
 	if (abs(UV2.x-8.)<.1) {
 		float h=UV.y;
-		float t=TIME*7.+VERTEX.x;
+		float t=TIME*7.+VERTEX.x*3.+VERTEX.z*2.;
 		VERTEX.xz+=h*h*vec2(.31*sin(t-h*5.),.18*cos(t*1.6-h*7.));
 		VERTEX.y+=.14*h*sin(t*1.4);
 	}
@@ -28,12 +38,16 @@ float band(float x, float r) {
 void fragment() {
 	int kind=int(UV2.x+.5);
 	bool horizontal=abs(face.y)>.65;
-	vec2 p=horizontal ? world.xz : vec2(dot(world.xz,normalize(vec2(-face.z,face.x))),world.y);
+	// BSP vertices are baked in map metres. Use the same projection across
+	// neighbouring faces, including those split to fit a lightmap.
+	vec3 u=horizontal ? vec3(1.,0.,0.) : normalize(vec3(-face.z,0.,face.x));
+	vec3 v=horizontal ? vec3(0.,0.,1.) : vec3(0.,1.,0.);
+	vec2 p=vec2(dot(world,u),dot(world,v));
 	vec3 chip=texture(wear,p*.43).rgb;
 	vec3 grain=texture(wear,p*.097).rgb;
 	float stain=texture(wear,p*.029).b;
 	float moss=smoothstep(.57,.77,stain*.5+grain.b*.4+chip.b*.1);
-	vec2 size=kind==9 ? vec2(.52,.38) : (kind==1 ? vec2(.93,.68) : vec2(1.12,.53));
+	vec2 size=vec2(1.12,.53);
 	vec2 st=(p+.037*(grain.xy-.5)+.046*(grain.b-.5)+.015*(chip.b-.5))/size;
 	st.x+=floor(st.y)*.497;
 	vec2 cell=abs(fract(st)-.5);
@@ -43,14 +57,30 @@ void fragment() {
 	float rand=hash(floor(st));
 	float rough=.8;
 	float metal=0.;
-	float h=fill*.036+.008*rand;
-	vec3 col=mix(vec3(.133,.161,.192),vec3(.375,.356,.318),rand*.83+stain*.17);
-	if(kind==1 || kind==9) {
-		col*=kind==9 ? vec3(.63,.75,.86) : vec3(.88,.86,.81);
-		rough=mix(.42,.86,smoothstep(.29,.55,grain.b));
+	float h=fill*.025+.006*rand;
+	vec3 col=mix(vec3(.21,.194,.18),vec3(.415,.335,.265),rand*.83+stain*.17);
+	vec2 slope=vec2(0.);
+	float occlusion=1.;
+	if(kind==0 || kind==3 || kind==5) {
+		// Cracked rock lies underneath the window and cornice embellishments.
+		vec2 uv=p*.59;
+		vec3 rock=texture(wall_diff,uv).rgb;
+		col*=mix(vec3(1.),rock*vec3(1.95,2.65,3.55),.86);
+		col=mix(col,col*vec3(.29,.64,.18),moss*.84);
+		col*=.29+.57*fill;
+		vec2 arm=texture(wall_arm,uv).rg;
+		occlusion=arm.r;
+		rough=arm.g;
+		slope=(texture(wall_nor,uv).rg*2.-1.)*.72*fill;
+	} else if(kind==1 || kind==9) {
+		// Continuous sandy bed. Raised cobbles use their own demo material.
+		vec2 soil_arm;
+		vec3 noise=vec3(grain.b,chip.b,texture(wear,p*1.5).b);
+		sample_soil(p,noise,stain,dFdx(p),dFdy(p),col,soil_arm,slope);
+		occlusion=soil_arm.r;
+		rough=soil_arm.g;
+		h=0.;
 	}
-	col=mix(col,vec3(.09,.145,.05),moss*.71);
-	col*=.23+.77*fill;
 	vec3 emit=vec3(0.);
 	vec3 bronze=vec3(.62,.324,.09);
 	vec3 iron=vec3(.086,.098,.126);
@@ -70,8 +100,8 @@ void fragment() {
 		float steel=max(smoothstep(.402,.42,frame),straps);
 		float gold=max(band(frame-.427,.008),stud);
 		col=mix(col,mix(iron,bronze,gold),steel);
-		metal=.74*steel;
-		rough=.74-.37*steel;
+		metal=.53*steel;
+		rough=.74-.18*steel;
 		h+=steel*.042+gold*.012;
 	} else if(kind==3) {
 		float ridge=band(a.y-.345,.024);
@@ -87,7 +117,9 @@ void fragment() {
 		float lead=max(band(f.x,.012),band(f.y-.056,.013));
 		float lattice=band(fract((f.x+f.y)*8.)-.5,.028)+band(fract((f.x-f.y)*8.)-.5,.028);
 		lead=max(lead,clamp(lattice*.61,0.,1.));
-		col=mix(col,iron,window+rim);
+		float inset=max(window,rim);
+		col=mix(col,iron,inset);
+		slope*=1.-inset;
 		emit=vec3(2.,.68,.125)*window*(1.-lead)*(.54+chip.b);
 		h+=rim*.055-window*.09;
 	} else if(kind==6) {
@@ -99,6 +131,10 @@ void fragment() {
 	} else if(kind==7) {
 		col=bronze*.52;
 		metal=.65;
+	} else if(kind==10) {
+		col=mix(vec3(.019,.051,.016),vec3(.135,.23,.041),grain.b*.6+chip.b*.4);
+		BACKLIGHT=col*.35;
+		h=0.;
 	} else if(kind==8) {
 		col=vec3(1.,.3,.01);
 		emit=vec3(8.,3.2,.36)*clamp(1.2-UV.y,0.,1.)*vec3(1.,1.-UV.y,.86);
@@ -107,10 +143,14 @@ void fragment() {
 	vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX);
 	vec3 rx=cross(dy,NORMAL),ry=cross(NORMAL,dx);
 	float det=dot(dx,rx);
-	h+=chip.b*.007+grain.b*.025;
+	if(kind!=10) h+=(chip.b*.007+grain.b*.025)*((kind==0 || kind==1 || kind==9) ? .18 : 1.);
 	vec3 grad=(rx*dFdx(h)+ry*dFdy(h))*sign(det)/max(abs(det),.00000001);
-	NORMAL=normalize(NORMAL-clamp(grad,vec3(-.84),vec3(.84)));
-	ALBEDO=col*(.52+.58*chip.b+.38*grain.b);
+	// OpenGL normal maps point up along negative texture V.
+	vec3 detail=mat3(VIEW_MATRIX)*(u*slope.x-v*slope.y);
+	detail-=NORMAL*dot(NORMAL,detail);
+	NORMAL=normalize(NORMAL+detail-clamp(grad,vec3(-.84),vec3(.84)));
+	AO=occlusion;
+	ALBEDO=(kind==1 || kind==9) ? col : col*(.52+.58*chip.b+.38*grain.b);
 	ROUGHNESS=rough;
 	METALLIC=metal;
 	EMISSION=emit;

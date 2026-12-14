@@ -6,8 +6,13 @@ const PIVOT=[0.,.86,1.02,1.13,1.08]
 const SCALE=[0.,.90,1.,1.07,1.03]
 var instances={}
 var lenses={}
+var rockets=preload("res://arena/rocket_fx.gd").new()
+
+func _init():
+ add_child(rockets)
 
 class Watcher:
+ var snapshot:Array=[]
  var root:Node3D
  var base:MeshInstance3D
  var head:Node3D
@@ -53,7 +58,8 @@ func assign_team(t,team):
    if part.mesh.surface_get_material(i).resource_name.ends_with("E"):
     part.set_surface_override_material(i,lenses[team])
 
-func sync(rows:Array):
+func sync(rows:Array,projectiles:Array=[]):
+ rockets.sync(projectiles)
  var seen={}
  for r in rows:
   if not r is Array or r.size()<12:continue
@@ -63,6 +69,8 @@ func sync(rows:Array):
   seen[id]=true
   if not instances.has(id):instances[id]=make_watcher()
   var t=instances[id]
+  if t.snapshot==r:continue
+  t.snapshot=r.duplicate()
   var team=clampi(int(r[1]),0,2)
   if t.team!=team:assign_team(t,team)
   var level=clampi(int(r[6]),1,4)
@@ -100,15 +108,19 @@ func sync(rows:Array):
    instances.erase(id)
 
 func _process(dt):
- for t in instances.values():
-  var k=1.-exp(-dt*38)
-  t.head.rotation.y=lerp_angle(t.head.rotation.y,t.yaw,k)
-  t.head.rotation.x=lerp_angle(t.head.rotation.x,t.tilt,k)
+ var k=1.-exp(-dt*38)
+ for id in instances:
+  var t=instances[id]
+  var angles=t.head.rotation
+  angles.y=lerp_angle(angles.y,t.yaw,k)
+  angles.x=lerp_angle(angles.x,t.tilt,k)
+  if angles!=t.head.rotation:t.head.rotation=angles
   t.time+=dt
   t.halo.rotate_z(dt*(1.9 if t.sequence==1 else .34))
   t.pulse=move_toward(t.pulse,0.,dt*12.)
   t.eye.scale=Vector3.ONE*(.93+.07*t.health+.16*t.pulse+.025*sin(t.time*4.))
 
 func clear():
+ rockets.clear()
  for t in instances.values():t.root.queue_free()
  instances.clear()

@@ -1,45 +1,35 @@
 extends SceneTree
-# Offline gameplay regression. No native process or network.
-func _initialize():
- call_deferred("run")
+# Load the production BSP without opening a network connection.
+func _initialize():call_deferred("run")
 
 func run():
  var g=preload("res://arena/arena.tscn").instantiate()
  root.add_child(g)
- assert(g.valid)
+ assert(g.valid and g.menu and not g.mode)
  assert(g.level.spawns_ct.size()==20)
- g.begin(g.TRAIN)
- var p=g.practice
- for i in 70:await physics_frame
- assert(p.body.is_on_floor())
- assert(p.nav.navigation_mesh.get_polygon_count()>100)
- assert(not g.fighters.actors.is_empty())
- var start=p.body.position
- var ev=InputEventKey.new()
- ev.physical_keycode=KEY_SPACE
- ev.pressed=true
- Input.parse_input_event(ev)
- for i in 15:await physics_frame
- assert(p.body.position.y>start.y+.5)
- ev=ev.duplicate()
- ev.pressed=false
- Input.parse_input_event(ev)
- for i in 40:await physics_frame
- assert(p.body.is_on_floor())
- for bot in p.bots:
-  bot.hp=0
-  bot.delay=20.
- var target=p.bots[0]
- target.hp=100
- target.p=g.cam.position-g.cam.basis.z*1.5-Vector3.UP*1.4
- for i in 3:p.shoot()
- assert(p.kills==1 and p.clip==27)
- p.step(.01,8192)
- assert(p.reload_time>0)
- for i in 100:await physics_frame
- assert(p.clip==30)
- g.disconnect_session()
- assert(g.mode==0 and g.menu)
- await process_frame
- print("Arena offline OK")
+ var mat=g.level.get_node("Citadel").mesh.surface_get_material(0)
+ var roads=g.level.get_node("Cobbles")
+ assert(roads.get_child_count()>0)
+ var paving=roads.get_child(0).multimesh.mesh.surface_get_material(0)
+ assert(paving.get_shader_parameter("embedded"))
+ for section in roads.get_children():
+  assert(section is MultiMeshInstance3D and section.multimesh.instance_count>0)
+ for key in preload("res://arena/keep_materials.gd").MAPS:
+  var surface=paving if key.begins_with("road_") else mat
+  assert(surface.get_shader_parameter(key) is Texture2D)
+ assert(g.level.get_node("Masonry").mesh.surface_get_material(0)==mat)
+ for name in ["Masonry","grass_medium_01","fern_02"]:
+  var model=g.level.get_node(name)
+  assert(model.mesh.get_surface_count()==1 and model.get_child_count()==0)
+ var bodies=g.level.find_children("*","StaticBody3D",true,false)
+ assert(bodies.size()==1)
+ var solid=bodies[0].get_child(0).shape
+ assert(solid is ConcavePolygonShape3D and solid.get_faces().size()==26151)
+ assert(g.get_node("WorldGrade").layer < g.hud.get_parent().layer)
+ for quality in [0,1,2]:
+  g.settings.values.quality=quality
+  g.apply_settings()
+  assert(g.cam.environment.ssr_enabled==(quality==2))
+  assert(g.dust.visible==(quality>0))
+ print("BSP geometry, PBR, decoration and quality settings OK")
  quit()
