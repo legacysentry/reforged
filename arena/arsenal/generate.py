@@ -7,7 +7,6 @@ exec(src.split('# Aether body')[0])
 hands=src[src.index('for side in [-1,1]:',src.index('# Leather-gloved')):src.index('mesh("Sentinel")')]
 # menu id: body, lining, filigree, gem, length, breadth, frame, ornament
 designs={
- 28:('823123','48211d','dd8540','ff4314',1.09,.076,'horn','dragon'),
  15:('245791','231f39','ccd3ff','68cfff',.87,.083,'spire','tower'),
  14:('757342','452e23','f5bc64','dddd42',.97,.077,'arch','ram'),
  18:('462265','1e1433','d8a4ff','ec60ff',1.32,.08,'lens','moon'),

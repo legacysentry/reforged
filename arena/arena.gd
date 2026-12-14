@@ -142,8 +142,9 @@ func equip(id):
   var model=arsenal.create(id)
   cam.add_child(model)
   model.scale=Vector3.ONE*.38
-  finish_model(model,id==22)
-  if id==22:
+  var detailed=id in [22,28]
+  finish_model(model,detailed)
+  if detailed:
    # Soft reflected light for the view model only. No fog or level lighting.
    var fill=DirectionalLight3D.new()
    fill.sky_mode=DirectionalLight3D.SKY_MODE_LIGHT_ONLY
@@ -158,7 +159,7 @@ func equip(id):
    part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
    part.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
    part.set_instance_shader_parameter("first_person",valid)
-   if id==22:part.layers=3
+   if detailed:part.layers=3
   model.hide()
   models[id]=model
  gear=models[id]

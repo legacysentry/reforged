@@ -138,9 +138,10 @@ Xash3D с клиентской библиотекой LegacySentry2 обраба
 ```sh
 godot --headless --script arena/arena_test.gd
 godot --headless --script arena/arsenal/m16_test.gd
+godot --headless --script arena/arsenal/ak47_test.gd
 godot --headless --script arena/effects_test.gd
 godot --headless --script arena/fighters_test.gd
-for test in settings front options motion portals tracers buildings dispenser radar placement transport secondary chat chat_input communication kill_feed impacts wall_marks hit combat; do
+for test in settings front options motion portals tracers buildings iris dispenser radar placement transport secondary chat chat_input communication kill_feed impacts wall_marks hit combat; do
   godot --headless --script "arena/${test}_test.gd"
 done
 for test in portals buildings; do

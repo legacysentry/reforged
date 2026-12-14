@@ -23,6 +23,15 @@ func create(id:int)->Node3D:
   var cap=model.get_node("Veil")
   cap.position.z=-.94
   cap.hide()
+ if id==28:
+  # Share the Sentinel gloves without copying the meshes into another GLB.
+  var sentinel=create(22)
+  for part in ["Gauntlet","Palm","Fingers","Grip"]:
+   var hand=sentinel.get_node(part)
+   hand.owner=null
+   hand.reparent(model,false)
+   hand.owner=model
+  sentinel.free()
  if id==16:
   var veil=preload("res://arena/arsenal/veil.glb").instantiate()
   veil.name="Veil"

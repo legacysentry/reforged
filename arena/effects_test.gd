@@ -35,6 +35,26 @@ func run():
  assert(actor.orb.visible and not g.gear.get_node("Spark").visible)
  assert(g.gear.get_node("Gauntlet").visible)
  assert(g.grenades.flights[70][0].position==Vector3(30,5.25,-63.75))
+ # A server point on the BSP floor must leave the visible orb above it.
+ await physics_frame
+ await physics_frame
+ var start=Vector3(28.5,4.9,-70)
+ var hit=g.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(start,start+Vector3.DOWN*10.,1))
+ assert(hit and hit.normal.y>.99)
+ var p=hit.position
+ var landed=[[70,p.x*40.,-p.z*40.,p.y*40.]]
+ g.grenades.sync(landed,[])
+ var flight=g.grenades.flights[70]
+ var orb=flight[0].get_child(0)
+ for vertex in orb.mesh.get_faces():
+  assert((orb.global_transform*vertex).y>=p.y)
+ assert(flight[1].position==flight[0].position)
+ var resting=flight[0].transform
+ g.grenades.sync(landed,[])
+ assert(flight[0].transform.is_equal_approx(resting))
+ landed[0][3]+=20.
+ g.grenades.sync(landed,[])
+ assert(flight[0].position.is_equal_approx(p+Vector3.UP*.5))
  s.players[0][15]=2
  s.grenades=[]
  s.blasts=[[1200,2600,205,2.5]]

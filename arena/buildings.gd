@@ -3,7 +3,6 @@ extends Node3D
 const ART=[preload("res://arena/building_iris.glb"),preload("res://arena/dispenser.glb"),preload("res://arena/radar.glb")]
 const COLORS=[Color("ff341e"),Color("22bdff"),Color("62ffce"),Color("ff8c17"),Color("352a37")]
 var instances={}
-var lenses=[]
 var rays=ImmediateMesh.new()
 var beam_material=ShaderMaterial.new()
 var drawing=false
@@ -26,18 +25,11 @@ class Device:
  var stopped=false
  var dirty=false
  var slots=0
+ var iris
  var radar
  var dispenser
 
 func _ready():
- for c in COLORS:
-  var lens=StandardMaterial3D.new()
-  lens.albedo_color=c
-  lens.emission_enabled=true
-  lens.emission=c
-  lens.emission_energy_multiplier=2.1 if lenses.size()<4 else .06
-  lens.roughness=.21
-  lenses.append(lens)
  beam_material.shader=preload("res://arena/building_beam.gdshader")
  var batch=MeshInstance3D.new()
  batch.mesh=rays
@@ -49,9 +41,9 @@ func _create(kind):
  b.kind=kind
  b.root=ART[kind].instantiate()
  add_child(b.root)
- get_parent().finish_model(b.root)
+ if kind!=0:get_parent().finish_model(b.root)
  match kind:
-  0:b.moving=b.root.get_node("Iris")
+  0:b.iris=preload("res://arena/iris.gd").new(b.root)
   1:
    b.dispenser=preload("res://arena/dispenser.gd").new(b.root)
    b.moving=b.dispenser.drop
@@ -59,14 +51,6 @@ func _create(kind):
    b.radar=preload("res://arena/radar.gd").new(b.root)
    b.moving=b.radar.dish
  return b
-
-func _tint(b,color):
- if color==b.color:return
- b.color=color
- for part in b.root.find_children("*","MeshInstance3D",true,false):
-  for i in part.mesh.get_surface_count():
-   if part.mesh.surface_get_material(i).resource_name.ends_with("E"):
-    part.set_surface_override_material(i,lenses[color])
 
 # Row: id,kind,x,y,z,pitch,yaw,skin,body,sequence,level,
 #      mine state,period (deciseconds),stop,dir x/y/z,dispenser slot mask.
@@ -125,7 +109,8 @@ func sync(rows:Array):
      b.dirty=reach>0
      b.end=b.root.position
     if b.state==0 and skin>=2:color=4
-    _tint(b,color)
+    b.color=color
+    b.iris.sync(b.state,COLORS[color],id<0 or color==4,b.period)
    1:
     b.color=color
     b.dispenser.sync(int(r[10]),color,id<0)
@@ -226,10 +211,9 @@ func _process(dt):
  var cam=get_viewport().get_camera_3d()
  for b in instances.values():
   b.elapsed+=dt
-  var t=b.elapsed
   match b.kind:
    0:
-    b.moving.visible=(b.state!=1 or fmod(t,.24)<.12) and (b.state!=3 or fmod(t,b.period)<.14)
+    b.iris.animate(dt,b.period)
     if cam and b.reach>0 and not b.dirty:
      _clip_laser(b)
      _ribbon(b.root.position,b.end,COLORS[b.color],false,cam)

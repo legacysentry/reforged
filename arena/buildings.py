@@ -23,18 +23,9 @@ def feet(radius,count):
   tube([pol(a,d*radius,h) for d,h in [(1,.01),(.94,.13),(.67,.26),(.64,.36)]],[.085,.08,.058,.031],brass,9)
   gem(*pol(a,radius,.14),.034)
   rod(pol(a,radius*1.12,.025),pol(a,radius*.79,.28),.024,gold)
-# The wall-mounted iris. Local up points out of the surface.
-ring(0,0,0,[(-.105,.097),(-.076,.125),(-.036,.123),(.005,.102),(.041,.105),(.066,.065)],iron,28,.003)
-for h,w,c,t in [(-.073,.126,brass,.012),(-.026,.117,gold,.009),(-.008,.105,cyan,.005),(.026,.111,brass,.012),(.053,.091,gold,.007),(.066,.069,onyx,.009)]:
- trim(h,w,c,t)
-for i in range(8):
- a=tau*i/8
- tube([pol(a,d,h) for d,h in [(.126,-.08),(.127,-.043),(.113,.023),(.086,.045)]],[.02,.022,.012,.006],gold,7)
- gem(*pol(a+pi/8,.109,.024),.008)
-emit('Socket')
-ring(0,0,0,[(.061,.057),(.079,.058),(.094,.034),(.099,.009)],cyan,14,0)
-emit('Iris')
-save('arena/building_iris')
+exec(compile(Path("arena/iris.py").read_text(),"arena/iris.py","exec"))
+if "iris" in __import__("sys").argv:
+ __import__("sys").exit(0)
 # Restoration well: cloisonné vessel, cross on both faces, paired ampoules.
 ring(0,0,0,[(-.045,.381),(.06,.434),(.13,.402),(.22,.31),(.31,.345),(.64,.353),(.75,.402),(.83,.378),(.89,.253),(.91,.238)],onyx,32,.01)
 for h,w,c,t in [(.065,.44,brass,.037),(.145,.398,gold,.018),(.223,.337,cyan,.014),(.279,.36,brass,.032),(.332,.361,gold,.012),(.629,.364,gold,.015),(.683,.387,brass,.026),(.737,.41,cyan,.018),(.812,.418,gold,.032),(.868,.336,brass,.025),(.907,.27,gold,.017)]:

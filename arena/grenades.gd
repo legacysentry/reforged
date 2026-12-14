@@ -5,12 +5,15 @@ var stage=0
 var age=0.
 var flights={}
 var template
+var radius:float
 signal exploded(point:Vector3,strength:float)
 
 func _ready():
  var art=preload("res://arena/arsenal/4.glb").instantiate()
  get_parent().finish_model(art)
  template=art.get_node("Spark")
+ var size=template.get_aabb().size
+ radius=size[size.max_axis_index()]*.5
  art.remove_child(template)
  art.free()
  add_child(template)
@@ -33,6 +36,16 @@ func pose(gear,dt):
  gear.position+=Vector3(.048*pull-.063*push,.032*pull+.058*push-.24*drop,.036*pull-.10*push)
  gear.rotation+=Vector3(.19*pull-.16*push-.5*drop,-.19*pull+.13*push,.55*pull-.34*push)
 
+# The server point can rest directly on the BSP. Allow for the orb and
+# the render-only cobbles above that surface, including on ramps.
+func _display_position(p:Vector3)->Vector3:
+ var reach=Vector3.UP*radius*2.
+ var ray=PhysicsRayQueryParameters3D.create(p+reach,p-reach,1)
+ var hit=get_world_3d().direct_space_state.intersect_ray(ray)
+ if hit and hit.normal.y>.5:
+  p.y=maxf(p.y,hit.position.y+(radius+.016)/hit.normal.y)
+ return p
+
 func sync(rows,blasts):
  var seen={}
  for r in rows:
@@ -40,6 +53,7 @@ func sync(rows,blasts):
   var id=int(r[0])
   var p=Vector3(r[1],r[3],-r[2])/40.
   if id<=0 or not p.is_finite():continue
+  p=_display_position(p)
   seen[id]=true
   if not flights.has(id):
    var pivot=Node3D.new()
