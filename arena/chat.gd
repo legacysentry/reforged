@@ -77,7 +77,7 @@ func _ready():
   if key==token:close(false))
  wire.added.connect(func():
   if scroll:scroll=mini(scroll+1,wire.lines.size()-1))
- var path="res://arena/native/.cache/content/cstrike/gfx/ls2/emoji_names.txt"
+ var path=preload("res://arena/transport.gd").game_dir()+"/cstrike/gfx/ls2/emoji_names.txt"
  if FileAccess.file_exists(path):
   for line in FileAccess.get_file_as_string(path).split("\n",false):
    var words=line.strip_edges().split(" ",false)

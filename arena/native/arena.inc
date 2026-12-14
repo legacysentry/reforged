@@ -1,16 +1,23 @@
 /* Included by cl_main.c in a private Xash build. The engine is the sole
  * owner of server state. Godot submits input to the usual usercmd pipeline. */
+#if XASH_WIN32
+// NET_Init initializes Winsock before the first client frame.
+#include <winsock2.h>
+static SOCKET arena_fd = INVALID_SOCKET;
+#else
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#define INVALID_SOCKET (-1)
+static int arena_fd = INVALID_SOCKET;
+#endif
 #include <math.h>
 #include "arena_sentry.h"
 #include "arena_pickups.h"
 #include "arena_portals.h"
 #include "arena_buildings.h"
 
-static int arena_fd = -1;
 static const char *arena_key;
 static double arena_last;
 static unsigned arena_buttons;
@@ -52,7 +59,12 @@ static void Arena_Open( void )
         .sin_port = htons(atoi(port))
     };
     arena_fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (arena_fd < 0 || fcntl(arena_fd, F_SETFL, O_NONBLOCK) < 0 ||
+#if XASH_WIN32
+    u_long nonblocking = 1;
+    if (arena_fd == INVALID_SOCKET || ioctlsocket(arena_fd, FIONBIO, &nonblocking) != 0 ||
+#else
+    if (arena_fd == INVALID_SOCKET || fcntl(arena_fd, F_SETFL, O_NONBLOCK) < 0 ||
+#endif
         connect(arena_fd, (struct sockaddr *)&dst, sizeof(dst)) < 0)
         Sys_Error("Cannot open local Godot socket");
     arena_last = host.realtime;
@@ -82,10 +94,10 @@ void Arena_SetAngle( void )
 static void Arena_Input( void )
 {
     char buf[320], key[97];
-    if (arena_fd < 0) Arena_Open();
+    if (arena_fd == INVALID_SOCKET) Arena_Open();
     if (arena_release) { Key_Event(arena_release, false); arena_release = 0; }
     for (int i = 0; i < 64; ++i) {
-        ssize_t n = recv(arena_fd, buf, sizeof(buf)-1, 0);
+        int n = recv(arena_fd, buf, sizeof(buf)-1, 0);
         if (n <= 0) break;
         buf[n] = '\0';
         unsigned buttons, look_id;
@@ -191,7 +203,7 @@ static void Arena_Move( usercmd_t *cmd )
 // Capture names at the time of death, including players outside the camera.
 static void Arena_SendDeath(const byte *p, int n)
 {
-    if (arena_fd < 0 || n < 4 || p[0] > MAX_CLIENTS) return;
+    if (arena_fd == INVALID_SOCKET || n < 4 || p[0] > MAX_CLIENTS) return;
     const byte *end = memchr(p+3, 0, n-3);
     if (!end) return;
     byte packet[1 + 96 + 2*(3+255) + MAX_USERMSG_LENGTH];
@@ -213,7 +225,7 @@ static void Arena_SendDeath(const byte *p, int n)
     size_t size = end - (p+2);
     if (size > MAX_USERMSG_LENGTH) return;
     memcpy(packet+used, p+2, size);
-    send(arena_fd, packet, used+size, 0);
+    send(arena_fd, (const char *)packet, used+size, 0);
 }
 
 void Arena_Message( const char *name, const byte *p, int n )
@@ -224,7 +236,7 @@ void Arena_Message( const char *name, const byte *p, int n )
     int kind = !strcmp(name, "LsDmg") && n == 5 ? 'D' : !strcmp(name, "LsMenu") ? 'M' : !strcmp(name, "LsToast") ? 'T' :
                !strcmp(name, "LsBuff") ? 'B' : !strcmp(name, "LsChat") ? 'C' :
                !strcmp(name, "LsPal") ? 'P' : 0;
-    if (arena_fd >= 0 && n <= MAX_USERMSG_LENGTH && kind) {
+    if (arena_fd != INVALID_SOCKET && n <= MAX_USERMSG_LENGTH && kind) {
         static unsigned char serial[256];
         unsigned char packet[MAX_USERMSG_LENGTH+100];
         size_t len = strlen(arena_key);
@@ -232,7 +244,7 @@ void Arena_Message( const char *name, const byte *p, int n )
         memcpy(packet+1, arena_key, len);
         packet[len+1] = ++serial[kind];
         memcpy(packet+len+2, p, n);
-        send(arena_fd, packet, len+2+n, 0);
+        send(arena_fd, (const char *)packet, len+2+n, 0);
     }
     if (!strcmp(name, "DeathMsg") && n >= 2 && p[1] > 0 && p[1] <= MAX_CLIENTS) {
         arena.last_killer = p[0];
@@ -363,7 +375,7 @@ static void Arena_SendFrame(const char *frame, size_t bytes)
         size_t n = bytes-pos < CHUNK ? bytes-pos : CHUNK;
         packet[len+2] = pos / CHUNK;
         memcpy(packet+len+4, frame+pos, n);
-        if (send(arena_fd, packet, len+4+n, 0) < 0) return;
+        if (send(arena_fd, (const char *)packet, len+4+n, 0) < 0) return;
     }
 }
 
@@ -393,7 +405,7 @@ static void Arena_SendRoster(void)
         memcpy(packet+used, name, n);
         used += n;
     }
-    send(arena_fd, packet, used, 0);
+    send(arena_fd, (const char *)packet, used, 0);
 }
 
 static void Arena_Send( void )

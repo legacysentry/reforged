@@ -1,0 +1,17 @@
+{
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "initial-version": "0.0.1",
+      "draft": true,
+      "force-tag-creation": true,
+      "extra-files": ["project.godot"],
+      "changelog-sections": [
+        {"type": "feat", "section": "Features"},
+        {"type": "fix", "section": "Bug fixes"},
+        {"type": "perf", "section": "Performance"},
+        {"type": "docs", "section": "Documentation", "hidden": true}
+      ]
+    }
+  }
+}

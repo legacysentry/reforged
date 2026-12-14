@@ -1,0 +1,66 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.diff.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python ci/check.py
+  native:
+    needs: classify
+    if: needs.classify.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate workflows
+        run: |
+          url=https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          curl --retry 3 -fsSL "$url" -o "$RUNNER_TEMP/actionlint.tar.gz"
+          cd "$RUNNER_TEMP"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          tar xzf actionlint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+      - run: bash ci/native.sh
+  windows:
+    needs: classify
+    if: needs.classify.outputs.build == 'true'
+    uses: ./.github/workflows/windows.yml
+    with:
+      sha: ${{ github.sha }}
+  checks:
+    if: always()
+    needs: [classify, native, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          BUILD: ${{ needs.classify.outputs.build }}
+          RESULTS: ${{ needs.classify.result }}-${{ needs.native.result }}-${{ needs.windows.result }}
+        run: |
+          case "$BUILD-$RESULTS" in
+            true-success-success-success|false-success-skipped-skipped) exit 0 ;;
+            *) echo "$BUILD-$RESULTS"; exit 1 ;;
+          esac
