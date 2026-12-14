@@ -3,11 +3,13 @@ extends Node3D
 const MODELS := {1: preload("res://arena/ranger_red.glb"), 2: preload("res://arena/ranger_blue.glb")}
 const COLORS := {1: Color("ff322b"), 2: Color("28adff")}
 const WEAR := preload("res://wear.png")
+const SUIT_REFERENCE := preload("res://arena/suit_reference.png")
 const ARMOR := """
 shader_type spatial;
 render_mode cull_disabled;
 uniform vec3 heraldry : source_color;
 uniform int surface;
+uniform sampler2D suit_atlas : source_color, filter_linear_mipmap_anisotropic;
 instance uniform bool cloaked = false;
 instance uniform vec4 bruise = vec4(0.);
 uniform sampler2D wear : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -15,23 +17,35 @@ varying vec3 local;
 void vertex() { local=VERTEX; }
 void fragment() {
     vec3 n=FRONT_FACING ? NORMAL : -NORMAL;
-    vec3 grain=texture(wear,local.xy*1.35+local.z*vec2(.73,.38)).rgb;
+    vec3 grain=texture(wear,UV*2.7).rgb;
     float rim=pow(1.-clamp(dot(n,VIEW),0.,1.),3.);
     vec3 base=COLOR.rgb;
     if(surface==1) {
-        float brass=smoothstep(.22,.45,base.r-base.b);
-        base=mix(base*.69+heraldry*.19,base,brass);
-        METALLIC=.64;
-        ROUGHNESS=.23+.30*grain.b;
+        if(UV2.x>.1) {
+            vec3 paint=texture(suit_atlas,UV2).rgb;
+            // Limit the baked highlights to keep steel readable under arena lights.
+            base=mix(base,min(paint,vec3(.118)),.54);
+            if(UV2.x<.3) {
+                float crest=smoothstep(.18,.48,max(paint.r,paint.b));
+                base=mix(base,vec3(.38,.32,.25),crest);
+            }
+        }
+        float wear_mask=smoothstep(.66,.93,grain.b);
+        base=mix(base,vec3(.32,.29,.26),wear_mask*.34);
+        METALLIC=.55;
+        ROUGHNESS=.44+.28*grain.b;
     } else {
         ROUGHNESS=.8;
-        if(surface==2) base=heraldry;
+        if(surface==2) base=mix(vec3(.029,.023,.022),heraldry,.085)*COLOR.r;
     }
     NORMAL=normalize(n+(grain-.5)*.24);
     ALBEDO=base*(.67+grain.b*.81);
-    EMISSION=base*.105+heraldry*rim*.22;
-    if(surface==2) EMISSION+=heraldry*.4;
-    if(surface==3) EMISSION=heraldry*4.2;
+    EMISSION=base*.48+heraldry*rim*.034+vec3(.026,.025,.025);
+    if(surface==2) EMISSION+=heraldry*.048;
+    if(surface==3) {
+        ALBEDO=heraldry*.12;
+        EMISSION=heraldry*1.45;
+    }
     if(surface==4) EMISSION=vec3(7.,4.7,1.3);
     if(bruise.w>0.) {
         vec3 delta=local-bruise.xyz;
@@ -50,6 +64,7 @@ class Fighter:
     var yaw: float
     var duck := 0.0
     var stance := 0.0
+    var centered_pose := false
     var stride := 0.0
     var gait := 0.0
     var pace := 0.
@@ -132,7 +147,7 @@ class Fighter:
         var lift:=fold*(.11+.185*run)*(1.-.53*stance)
         var spacing:=.126+.062*stance
         var ankle:=direction*along+heading*Vector3(side*spacing,pivot+lift,0.)
-        ankle=Vector3(side*(.157+.077*stance),.09,side*(.08+.045*stance)).lerp(ankle,gait)
+        ankle=Vector3(side*(.157+.077*stance),.09,side*(.14+.078*stance)-.18*stance).lerp(ankle,gait)
         ankle=ankle.lerp(Vector3(side*.15,.22+side*.085,side*.17),jumping)
         var thigh_origin:=center+pelvis*Vector3(side*.113,0.,0.)
         var delta:=heading.inverse()*(ankle-thigh_origin)
@@ -165,7 +180,7 @@ class Fighter:
                 rig.set_bone_pose_rotation(chain[1],Quaternion(Vector3.RIGHT,.65*fall))
             model.position.y-=maxf(0.,age-.79)*dt*7.
             return
-        var alpha:=1.-exp(-dt*42.)
+        var alpha:=1.-exp(-dt*75.)
         var velocity:=(target-model.position)*alpha/maxf(dt,.001)
         model.position=model.position.lerp(target,alpha)
         model.rotation.y=lerp_angle(model.rotation.y,yaw,alpha)
@@ -181,7 +196,7 @@ class Fighter:
             direction=direction.lerp(local,blend if gait>.1 else 1.)
         gait=lerpf(gait,smoothstep(.04,1.6,pace),blend)
         jumping=lerpf(jumping,clampf((absf(vertical)-1.5)*.48,0.,1.),blend)
-        stance=lerpf(stance,duck,1.-exp(-dt*22.))
+        stance=lerpf(stance,duck,alpha)
         pitch=lerpf(pitch,inclination,alpha)
         var run:=smoothstep(1.7,5.3,pace)*(1.-stance)
         var cycle:=clampf(.96+.37*pace,1.45,3.55)*(1.-.32*stance)
@@ -194,8 +209,10 @@ class Fighter:
         var plant:=cos(phase-PI*.25)*weight
         var spring:=cos(phase*2.-TAU*.22)*weight
         var bob:=-(.017+.033*run)*spring+.004*sin(age*3.)*(1.-weight)
-        var height:=.869-.395*stance-(.102-.022*run)*weight+bob-.065*jumping
-        var center:=Vector3(.026*plant,height-.034*shock,-.099*stance)
+        # Studio player.mdl, neutral blend. The pelvis moves backwards
+        # when crouching, while the head stays ahead of the origin.
+        var height:=.825-.31*stance+lerpf(-.064,.09,stance)*weight+bob-.065*jumping
+        var center:=Vector3(.026*plant,height-.034*shock,-.04-.226*stance)
         # Lead with the pelvis on a strafe. For backpedalling keep the knees
         # pointing forwards. Hysteresis avoids reversals near a pure strafe.
         if absf(direction.z)>.38:lead=signf(direction.z)
@@ -210,9 +227,9 @@ class Fighter:
         leg(1,legs[1],pelvis,center,heading,cycle,run)
         # Counter-rotate at the waist. Both hands follow the same shoulder
         # frame as the prop, while the helmet stabilises the line of sight.
-        var lean:=.075+(.12+.09*run)*gait*direction.z+.36*stance+pitch*.28-.07*kick+.027*spring
+        var lean:=.49+(.16 if centered_pose else .34)*stance+pitch*.48-.045*kick+.024*spring
         lean+=rock
-        var sway:=-.054*plant-.15*gait*direction.x+roll
+        var sway:=(.015-.09*stance if centered_pose else .18+.19*stance)-.054*plant-.09*gait*direction.x+roll
         var chest:=Quaternion(Vector3.UP,turn*.19-twist*.54+roll*.68)*Quaternion(Vector3.BACK,sway)*Quaternion(Vector3.RIGHT,lean)
         rig.set_bone_pose_rotation(bone.spine,pelvis.inverse()*chest)
         part("veil",gait*(.57+.11*sin(phase*2.))+.21*stance,.14*plant)
@@ -265,7 +282,7 @@ func hit(id:int,point:Vector3) -> void:
     f.bruise=Vector4(local.x,local.y,local.z,1.)
     f.side_hit=clampf(local.x*.64,-.22,.22)
     f.bend_hit=-.21*clampf(local.z*4.,-1.,1.) if absf(local.z)>.1 else -.16
-    f.helmet_hit=.85+.95*smoothstep(1.37,1.58,local.y+.395*f.stance)
+    f.helmet_hit=.85+.95*smoothstep(1.19,1.37,local.y+.395*f.stance)
     f.reaction(0.)
 
 var _materials := {}
@@ -293,6 +310,7 @@ func _spawn(team: int) -> Fighter:
                 var mat := ShaderMaterial.new()
                 mat.shader = _shader
                 mat.set_shader_parameter("wear", WEAR)
+                mat.set_shader_parameter("suit_atlas", SUIT_REFERENCE)
                 mat.set_shader_parameter("heraldry", COLORS[team])
                 mat.set_shader_parameter("surface", {"M":1,"T":2,"E":3,"F":4}.get(surface.right(1),0))
                 _materials[key] = mat
@@ -322,6 +340,9 @@ func sync(players: Array, self_id: int, _my_team: int, _delta: float) -> void:
         if firing and not f.attack and f.shot>.064:f.shot=0.
         f.attack=firing
         f.inclination=deg_to_rad(clampf(row[10],-64.,64.)) if row.size()>10 else 0.
+        # One-handed and blade poses have a more centred head.
+        var sequence:=int(row[7]) if row.size()>7 else 0
+        f.centered_pose=(sequence>=16 and sequence<=29) or (sequence>=73 and sequence<=76)
         f.duck = 1.0 if row[6] else 0.0
         f.target = Vector3(row[2], row[4] - (18 if f.duck else 36), -row[3]) / 40.0
         # Both GLBs face +Z in their rest pose.

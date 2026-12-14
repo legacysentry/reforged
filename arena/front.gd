@@ -109,7 +109,7 @@ func refresh():
   game.cam.add_child(stage)
   sync_stage()
   knight=stage._spawn(2)
-  knight.target=Vector3(.58,-1.23,-1.18)
+  knight.target=Vector3(.62,-1.04,-1.20)
   knight.yaw=-.73
   knight.model.position=knight.target
   knight.model.rotation.y=knight.yaw
@@ -141,7 +141,8 @@ func _process(dt):
   knight.inclination=.34+.025*sin(time*1.42)
   knight.yaw=-.73+.04*sin(time*.45)
   knight.pose(dt)
-  knight.rig.set_bone_pose_rotation(knight.bone.helm,Quaternion(Vector3.UP,.23+sin(time*.67)*.07)*Quaternion(Vector3.RIGHT,-.09))
+  var chest=knight.rig.get_bone_global_pose(knight.bone.spine).basis.get_rotation_quaternion()
+  knight.rig.set_bone_pose_rotation(knight.bone.helm,chest.inverse()*Quaternion(Vector3.UP,.23+sin(time*.67)*.07)*Quaternion(Vector3.RIGHT,-.09))
  queue_redraw()
 
 func action(id):
