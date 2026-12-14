@@ -11,7 +11,7 @@ for engine in /Applications/Godot.app/Contents/MacOS/Godot \
             print 'Подготовка интерфейса GTML…'
             "$engine" --headless --path "$PWD" --import
         fi
-        for asset in arena/*.glb arena/arsenal/*.glb(N) arena/ruins/pbr/*.jpg wear.png aether.wav confirm.wav fall.wav medieval_forest_fantasy.ogg; do
+        for asset in arena/*.glb arena/arsenal/*.glb(N) arena/ruins/pbr/*.jpg arena/fonts/oswald-bold.woff2 arena/icons/LegacySentry.png wear.png aether.wav confirm.wav fall.wav medieval_forest_fantasy.ogg; do
             cache=(.godot/imported/"${asset:t}"-*.md5(N))
             if (( ! ${#cache} )) || [[ "$asset" -nt "${cache[1]}" ]]; then
                 print 'Подготовка игровых ресурсов…'

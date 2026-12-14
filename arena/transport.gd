@@ -11,20 +11,46 @@ var age=0.
 var actions=[]
 signal chat_chunk(kind,seq,bytes)
 signal damage_hit(flags:int,target:int,amount:int)
+signal death_notice(killer:Dictionary,victim:Dictionary,headshot:bool,cause:String)
 signal session_stopped
 var names=[]
+var roster=[]
 
-func read_names(packet:PackedByteArray):
+func read_roster(packet:PackedByteArray):
  var pos=33
  var next=[]
+ var next_names=[]
+ var previous_id=0
  while pos<packet.size():
-  var n=packet[pos]
-  pos+=1
-  if not n or pos+n>packet.size() or next.size()>=32:return
-  var name=packet.slice(pos,pos+n).get_string_from_utf8().strip_edges()
-  if name:next.append(name)
-  pos+=n
- names=next
+  if pos+9>packet.size():return
+  var id=packet[pos]
+  var team=packet[pos+1]
+  var n=packet[pos+8]
+  if id<=previous_id or id>32 or team>2 or not n or pos+9+n>packet.size():return
+  previous_id=id
+  var nickname=packet.slice(pos+9,pos+9+n).get_string_from_utf8().strip_edges()
+  if nickname:next_names.append(nickname)
+  next.append({"id":id,"team":team,"name":nickname if nickname else "#%d"%id,
+   "score":packet.decode_s16(pos+2),"deaths":packet.decode_s16(pos+4),"ping":packet.decode_u16(pos+6)})
+  pos+=9+n
+ names=next_names
+ roster=next
+
+func read_death(packet:PackedByteArray):
+ var pos=33
+ var players=[]
+ for i in 2:
+  if pos+3>packet.size():return
+  var id=packet[pos]
+  var team=packet[pos+1]
+  var length=packet[pos+2]
+  pos+=3
+  if id>32 or (i==1 and id==0) or team>2 or pos+length>=packet.size():return
+  var nickname=packet.slice(pos,pos+length).get_string_from_utf8().strip_edges()
+  players.append({"id":id,"team":team,"name":nickname if nickname else "#%d"%id})
+  pos+=length
+ var cause=packet.slice(pos+1).get_string_from_utf8().strip_edges()
+ death_notice.emit(players[0],players[1],packet[pos]!=0,cause)
 
 func send_line(line:String):
  if line.to_utf8_buffer().size()>127 or "\r" in line or "\n" in line:return
@@ -80,8 +106,10 @@ func poll(dt):
   var bytes=udp.get_packet()
   var sender=udp.get_packet_port()
   if port!=0 and sender!=port:continue
-  if bytes.size()>=33 and bytes[0]==78:
-   if bytes.slice(1,33)==key.to_ascii_buffer():read_names(bytes)
+  if bytes.size()>=33 and bytes[0] in [75,78]:
+   if bytes.slice(1,33)!=key.to_ascii_buffer():continue
+   if bytes[0]==75:read_death(bytes)
+   else:read_roster(bytes)
    continue
   if bytes.size()>0 and bytes[0]==70:
    bytes=fragment(bytes)
@@ -136,6 +164,7 @@ func stop():
  parts.clear()
  fragment_id=-1
  names=[]
+ roster=[]
  ui.reset()
  buffs.clear()
  actions.clear()

@@ -23,6 +23,22 @@ func _initialize():
  assert(peer.bind(0,"127.0.0.1")==OK)
  assert(link.udp.bind(0,"127.0.0.1")==OK)
  link.port=peer.get_local_port()
+ var deaths=[]
+ link.death_notice.connect(func(k,v,hs,cause):deaths.append([k.name,v.name,hs,cause]))
+ peer.set_dest_address("127.0.0.1",link.udp.get_local_port())
+ var notice=("K"+link.key).to_ascii_buffer()
+ notice.append_array(PackedByteArray([1,1,1,65,2,2,1,66,1]))
+ notice.append_array("deagle".to_ascii_buffer())
+ var wrong_key=notice.duplicate()
+ wrong_key[1]=0
+ for packet in [wrong_key,notice,notice]:
+  assert(peer.put_packet(packet)==OK)
+ for i in 100:
+  link.poll(0.)
+  if deaths.size()>=2:break
+  OS.delay_msec(1)
+ assert(deaths==[["A","B",true,"deagle"],["A","B",true,"deagle"]])
+ print("Authenticated death notices between snapshots OK")
  link.actions.assign(["23 70",[11,2,3,4],10])
  link.send_input(0,0,0)
  assert(link.actions.size()==3)

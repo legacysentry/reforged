@@ -1,6 +1,6 @@
 extends Node3D
 ## LsBuild supplies changes, while visible entity rows control lifetime.
-const ART=[preload("res://arena/building_iris.glb"),preload("res://arena/building_well.glb"),preload("res://arena/building_oracle.glb")]
+const ART=[preload("res://arena/building_iris.glb"),preload("res://arena/dispenser.glb"),preload("res://arena/radar.glb")]
 const COLORS=[Color("ff341e"),Color("22bdff"),Color("62ffce"),Color("ff8c17"),Color("352a37")]
 var instances={}
 var lenses=[]
@@ -26,6 +26,8 @@ class Device:
  var stopped=false
  var dirty=false
  var slots=0
+ var radar
+ var dispenser
 
 func _ready():
  for c in COLORS:
@@ -48,7 +50,14 @@ func _create(kind):
  b.root=ART[kind].instantiate()
  add_child(b.root)
  get_parent().finish_model(b.root)
- b.moving=b.root.get_node(["Iris","Drop","Orrery"][kind])
+ match kind:
+  0:b.moving=b.root.get_node("Iris")
+  1:
+   b.dispenser=preload("res://arena/dispenser.gd").new(b.root)
+   b.moving=b.dispenser.drop
+  2:
+   b.radar=preload("res://arena/radar.gd").new(b.root)
+   b.moving=b.radar.dish
  return b
 
 func _tint(b,color):
@@ -116,18 +125,12 @@ func sync(rows:Array):
      b.dirty=reach>0
      b.end=b.root.position
     if b.state==0 and skin>=2:color=4
+    _tint(b,color)
    1:
-    var level=int(r[10])
-    b.root.get_node("Ampoules").visible=level>=2
-    b.root.get_node("Chalice").visible=level>=3
-    b.root.get_node("Pinions").visible=level>=4
-    b.moving.scale=Vector3.ONE*(1.12 if level>=3 else .85)
+    b.color=color
+    b.dispenser.sync(int(r[10]),color,id<0)
     b.slots=int(r[17]) if r.size()>17 else 0
-   2:
-    # Radar skin encodes health, never team ownership.
-    color=4 if seq in [4,5] or body%3==2 else (3 if seq in [1,3] else 2)
-    for i in 3:b.root.get_node("Rune"+str(i)).visible=bool(int(body/3)&(1<<i))
-  _tint(b,color)
+   2:b.radar.sync(body,seq,id<0)
  for id in instances.keys():
   if not seen.has(id):
    instances[id].root.queue_free()
@@ -189,15 +192,15 @@ func _contact(b,cam):
   var tip=p+v*t-Vector3.UP*.15*t*t
   _ribbon(tip,tip+(v-Vector3.UP*.3*t)*.19,Color("ffb64b"),false,cam,.018*(1.-t))
 
-func _ribbon(p,q,c,feed,cam,width=.054):
+func _ribbon(p,q,c,feed,cam,width=.054,age=0.):
  var axis=q-p
  if axis.length_squared()<.000001:return
- var side=axis.cross(cam.global_position-p).normalized()*(.072 if feed else width)
+ var side=axis.cross(cam.global_position-p).normalized()*width
  if not drawing:
   rays.surface_begin(Mesh.PRIMITIVE_TRIANGLES,beam_material)
   drawing=true
  rays.surface_set_color(c.srgb_to_linear())
- rays.surface_set_uv2(Vector2(float(feed),0.))
+ rays.surface_set_uv2(Vector2(float(feed),age))
  var length=axis.length()
  for i in [0,1,2,2,1,3]:
   rays.surface_set_uv(Vector2(length if i>=2 else 0.,float(i%2)))
@@ -206,15 +209,15 @@ func _ribbon(p,q,c,feed,cam,width=.054):
 func _supply(b,cam):
  var game=get_parent()
  var me=int(game.last_frame.get("id",0))
- var p=b.root.position+Vector3.UP*.75
+ var p=b.dispenser.drop.global_position
  for id in range(1,33):
   if not (b.slots&(1<<(id-1))):continue
   if id==me:
-   _ribbon(p,cam.global_position-Vector3.UP*.60,COLORS[b.color],true,cam)
+   _ribbon(p,cam.global_position-Vector3.UP*.60,COLORS[b.color],true,cam,.116,b.dispenser.supply_age)
   else:
    var f=game.fighters.actors.get(id)
    if f and f.model.visible and f.opacity>=1. and not f.dying:
-    _ribbon(p,f.model.global_position+Vector3.UP*(.90-.45*f.duck),COLORS[b.color],true,cam)
+    _ribbon(p,f.model.global_position+Vector3.UP*(.90-.45*f.duck),COLORS[b.color],true,cam,.116,b.dispenser.supply_age)
 
 func _process(dt):
  if drawing:
@@ -232,19 +235,10 @@ func _process(dt):
      _ribbon(b.root.position,b.end,COLORS[b.color],false,cam)
      if b.contact:_contact(b,cam)
    1:
-    b.moving.position.y=.019*sin(3.*t)+(.17 if b.moving.scale.x>1 else .131)
-    b.moving.rotation.y+=dt*1.9
+    b.dispenser.animate(dt,b.slots!=0)
     if cam and b.slots:_supply(b,cam)
    2:
-    var seq=b.sequence
-    var opened=1.
-    if seq==2:opened=.12+.88*smoothstep(0.,1.6,t)
-    if seq==5:opened=1.-.98*smoothstep(0.,1.2,t)
-    b.moving.scale=Vector3(opened,opened,opened)
-    if seq<4:
-     var speed=4.5 if seq==1 else (1.1+sin(t*8.) if seq==3 else 1.65)
-     b.moving.rotation.y+=dt*speed
-    b.moving.rotation.z=.084*sin(t*8.) if seq==3 else 0.
+    b.radar.animate(dt)
 
  if drawing:rays.surface_end()
 

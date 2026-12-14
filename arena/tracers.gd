@@ -6,6 +6,7 @@ const MAX_PENDING := 40
 const PALETTE := [Color("68edff"),Color("ff6934"),Color("45b6ff")]
 const ENHANCED := Color("ff9c27")
 const TRAIL := preload("res://arena/tracer.gdshader")
+signal wall_contact(point:Vector3,normal:Vector3)
 var _pending: Array = []
 var _active: Array = []
 var _firing := {}
@@ -93,8 +94,10 @@ func _physics_process(_dt:float) -> void:
         if start.distance_squared_to(end)<.04:continue
         var ray := PhysicsRayQueryParameters3D.create(start,end,1)
         var wall := world.intersect_ray(ray)
+        var normal := Vector3.ZERO
         if wall:
             end=wall.position
+            normal=wall.normal
             contact=true
         # A nearby corner can cross the offset between camera and model.
         ray.to=tip
@@ -104,6 +107,7 @@ func _physics_process(_dt:float) -> void:
         wall=world.intersect_ray(ray)
         if wall:
             end=wall.position
+            normal=wall.normal
             contact=true
         var d := tip.distance_to(end)
         if d<.08:continue
@@ -114,7 +118,7 @@ func _physics_process(_dt:float) -> void:
                 var v := Vector3(_rng.randf_range(-1.,1.),_rng.randf_range(-1.,1.),_rng.randf_range(-1.,1.))
                 sparks.append((v-dir*.7)*_rng.randf_range(1.1,2.4))
         if _active.size()>=MAX_ACTIVE:_active.pop_front()
-        _active.append({"a":tip,"b":end-dir*.026,"dir":dir,"tint":request[3],"age":0.,
+        _active.append({"a":tip,"b":end-dir*.026,"normal":normal,"dir":dir,"tint":request[3],"age":0.,
             "flight":clampf(.029+d*.003,.036,.16),"sparks":sparks,"flare":request[5]})
     _pending.clear()
 
@@ -162,6 +166,9 @@ func _process(dt:float) -> void:
             var power := 4.8 if s.flare else 2.8
             _line(a.lerp(b,back),a.lerp(b,head),cam,s.tint,0.,power*(1.-smoothstep(.7,1.6,t)),2. if s.flare else 1.)
         var after:float=s.age-s.flight*.72
+        if after>=0 and s.normal!=Vector3.ZERO:
+            wall_contact.emit(b+s.dir*.026,s.normal)
+            s.normal=Vector3.ZERO
         if after>=0 and after<.134 and not s.sparks.is_empty():
             var gain := 1.-after/.134
             var radius := .08+after*1.6

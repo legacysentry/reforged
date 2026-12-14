@@ -13,7 +13,11 @@ func run():
   var ob=t.instances[40+i]
   assert(ob.root.position.is_equal_approx(Vector3(0,0,(1.5-i)*1.6)))
   assert(ob.head.basis.z.normalized().is_equal_approx(Vector3.LEFT))
+  assert(ob.head.get_node("Wings").visible==(i>=1))
+  assert(ob.head.get_node("Mantle").visible==(i>=2))
   assert(ob.halo.visible==(i>=2))
+  assert(not ob.drone.visible)
+  assert(is_equal_approx(ob.head.position.y,t.PIVOT[i+1]))
   assert(ob.head.get_node("Crown").visible==(i==3))
  if "shot" in OS.get_cmdline_user_args():
   g.hud.hide()
@@ -29,6 +33,33 @@ func run():
   for i in 40:await process_frame
   g.save_frame("/tmp/watchers.png")
  assert(g.tracers._pending.is_empty())
+ # Assemble the fourth tier in place, then fly the drone back to its dock.
+ var upgrade=rows[0].duplicate()
+ var first=t.instances[40]
+ upgrade[6]=4
+ upgrade[12]=7
+ upgrade[13]=1
+ t.sync([upgrade])
+ assert(first.base.get_node("Armour").visible)
+ for label in ["Dock","Drone","Optics","Panniers"]:assert(first.head.get_node(label).visible)
+ assert(is_equal_approx(first.head.position.y,t.PIVOT[1]))
+ t._process(.2)
+ assert(first.head.position.y>t.PIVOT[1] and first.head.position.y<t.PIVOT[4])
+ t._process(.3)
+ assert(first.slides.is_empty() and is_equal_approx(first.head.position.y,t.PIVOT[4]))
+ assert(first.drone.position.is_equal_approx(t.DOCK))
+ upgrade[12]=8
+ t.sync([upgrade])
+ assert(first.drone.visible and not first.head.get_node("Optics").visible)
+ assert(not first.head.get_node("Panniers").visible and first.head.get_node("Dock").visible)
+ t._process(.8)
+ assert(first.drone.position.distance_to(t.DOCK)>.6)
+ upgrade[12]=4
+ t.sync([upgrade])
+ t._process(.35)
+ assert(first.drone.position.distance_to(t.DOCK)>.1)
+ t._process(.4)
+ assert(first.drone.position.is_equal_approx(t.DOCK) and first.drone.rotation.is_zero_approx())
  # Two watchers in the courtyard. A firing animation alone must not emit anything.
  var demo=[[60,1,1180,2600,124,-20,3,0,1,1,0,3,0,0],
            [61,2,1380,2560,124,-155,4,0,1,1,0,3,0,0]]
@@ -41,13 +72,27 @@ func run():
  t.sync(demo)
  for i in 12:t._process(.02)
  assert(g.tracers._pending.is_empty())
+ var active=t.instances[60]
+ assert(not active.flash.visible and active.spin==0.)
  demo[0].append_array([36,1400,2520,168])
  demo[1].append_array([37,1150,2453,173])
  t.sync(demo)
  t.sync(demo)
  assert(g.tracers._pending.size()==2)
  assert(g.tracers._pending[0][2].is_equal_approx(Vector3(35,4.2,-63)))
- assert(g.tracers._pending[0][1].distance_to(t.instances[60].head.global_position)>.35)
+ assert(g.tracers._pending[0][1].is_equal_approx(active.flash.global_position))
+ assert(active.flash.position.z>active.rotor.get_aabb().end.z)
+ assert(active.flash.visible and active.spin>0.)
+ t._process(.03)
+ var kick=active.rotor.position.z
+ var speed=active.spin
+ assert(kick<-.02 and active.flash.visible and active.rotor.rotation.z>0.)
+ t.sync(demo)
+ t._process(.09)
+ assert(active.rotor.position.z>kick and not active.flash.visible)
+ assert(active.spin<speed and active.spin>0.)
+ t._process(.4)
+ assert(is_zero_approx(active.rotor.position.z))
  g.tracers.set_process(false)
  await physics_frame
  await physics_frame

@@ -13,6 +13,9 @@ config_version=5
 config/name="Legacy Sentry Reforged"
 run/main_scene="res://arena/arena.tscn"
 config/features=PackedStringArray("4.8")
+config/icon="res://arena/icons/LegacySentry.png"
+config/macos_native_icon="res://arena/icons/LegacySentry.icns"
+config/windows_native_icon="res://arena/icons/LegacySentry.ico"
 
 [display]
 

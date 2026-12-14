@@ -10,12 +10,12 @@ const RANGES={"window":[0,1],"resolution":[0,4],"vsync":[0,1],"fsr":[0,1],"msaa"
 const KEYS={"forward":KEY_W,"back":KEY_S,"left":KEY_A,"right":KEY_D,"jump":KEY_SPACE,
  "duck":KEY_CTRL,"walk":KEY_SHIFT,"use":KEY_E,"fire":-1,"alt":-2,"reload":KEY_R,
  "last":KEY_Q,"guns":KEY_O,"player":KEY_B,"chat":KEY_Y,"team_chat":KEY_U,
- "palette":KEY_SLASH,"music":KEY_M}
+ "palette":KEY_SLASH,"music":KEY_M,"scores":KEY_TAB}
 const LABELS={"forward":"Вперёд","back":"Назад","left":"Влево","right":"Вправо",
  "jump":"Прыжок","duck":"Присесть","walk":"Идти шагом","use":"Использовать",
  "fire":"Основное действие","alt":"Второе действие","reload":"Перезарядка",
  "last":"Прошлое оружие","guns":"Выбор оружия","player":"Меню игрока",
- "chat":"Общий чат","team_chat":"Командный чат","palette":"Палитра команд","music":"Пауза музыки"}
+ "chat":"Общий чат","team_chat":"Командный чат","palette":"Палитра команд","music":"Пауза музыки","scores":"Статистика раунда"}
 const MOUSE={-1:"ЛКМ",-2:"ПКМ",-3:"СКМ",-8:"Мышь 4",-9:"Мышь 5"}
 const SCREENS=[Vector2i.ZERO,Vector2i(1280,720),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440)]
 const LIMITS=[0,60,90,120,144,240]
@@ -39,6 +39,12 @@ func _init(file=SETTINGS_FILE):
  var saved={}
  for id in KEYS:
   var code=config.get_value("keys",id,KEYS[id])
+  # Keep older profiles that already assigned Tab to a different action.
+  if id=="scores" and not config.has_section_key("keys",id) and saved.values().has(code):
+   for candidate in KEYS.values():
+    if not saved.values().has(candidate):
+     code=candidate
+     break
   if not code is int or not allowed(code) or saved.values().has(code):return
   saved[id]=code
  binds=saved

@@ -219,6 +219,7 @@ func finish(parent: Node3D, mat: ShaderMaterial) -> void:
 	_mesh.set_material(mat)
 	var details := MeshInstance3D.new()
 	details.name = "Masonry"
+	details.layers|=preload("res://arena/wall_marks.gd").WALL_LAYER
 	details.mesh = _mesh.commit()
 	parent.add_child(details)
 	_mesh.clear()

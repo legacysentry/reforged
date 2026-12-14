@@ -1,4 +1,5 @@
 extends Control
+const Scoreboard=preload("res://arena/scoreboard.gd")
 const GOLD=Color("f3cd88")
 const ICE=Color("80f4ec")
 const WHITE=Color("f1e8d8")
@@ -12,6 +13,7 @@ var game
 var sans=SystemFont.new()
 var fps_label=Label.new()
 var last_fps=-1
+var kill_feed=[]
 
 func setup(parent):
  game=parent
@@ -34,9 +36,57 @@ func setup(parent):
  box.bg_color=INK
  fps_label.add_theme_stylebox_override("normal",box)
  game.settings.applied.connect(update_fps_visibility)
+ game.link.death_notice.connect(record_death)
+ game.link.session_stopped.connect(clear_feed)
  game.link.damage_hit.connect(record_damage)
  game.link.session_stopped.connect(damage_numbers.clear)
  update_fps_visibility()
+
+func clear_feed():
+ kill_feed.clear()
+
+func record_death(killer,victim,headshot,cause):
+ var label=cause.trim_prefix("weapon_").to_upper()
+ if killer.id==0 or killer.id==victim.id:
+  label="ГИБЕЛЬ" if killer.id==0 else "САМОУБИЙСТВО"
+  killer=null
+ elif label.is_empty():label="→"
+ if headshot:label+="  HS"
+ var parts=[]
+ if killer:parts.append(feed_part(killer.name,TEAM_COLORS[killer.team],148))
+ parts.append(feed_part(label,GOLD,112 if killer else 200))
+ parts.append(feed_part(victim.name,TEAM_COLORS[victim.team],148))
+ var width=12
+ for part in parts:width+=part.width+12
+ kill_feed.append({"parts":parts,"width":width,"expires":Time.get_ticks_msec()+6000})
+ if kill_feed.size()>4:kill_feed.pop_front()
+
+const TEAM_COLORS=[WHITE,Color("ff897e"),Color("83caff")]
+func feed_part(value:String,color:Color,limit:int):
+ var px=18
+ while px>14 and sans.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>limit:px-=1
+ if sans.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>limit:
+  value=value.left(24)
+  while sans.get_string_size(value+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>limit:
+   value=value.left(-1)
+  value+="…"
+ return {"text":value,"color":color,"px":px,"width":ceili(sans.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)}
+
+func expire_feed(now):
+ while kill_feed and kill_feed[0].expires<=now:kill_feed.pop_front()
+
+func draw_feed():
+ var now=Time.get_ticks_msec()
+ expire_feed(now)
+ var y=62 if fps_label.visible else 16
+ for entry in kill_feed:
+  var alpha=clampf((entry.expires-now)/500.,0.,1.)
+  var x=1576-entry.width
+  draw_rect(Rect2(x,y,entry.width,34),Color(INK,INK.a*alpha))
+  for part in entry.parts:
+   text_at(x+12,y+23,part.text,part.px,Color(part.color,alpha))
+   x+=part.width+12
+  y+=39
 
 func record_damage(flags:int,target:int,amount:int):
  damage_numbers.hit(flags,target,amount,Time.get_ticks_msec()*.001)
@@ -71,9 +121,13 @@ func _draw():
   for i in 28:
    var k=i*4
    draw_rect(Rect2(k,k,1600-k*2,900-k*2),Color(.99,.06,.02,game.damage*(1.-i/28.)),false,4)
+ if game.show_scores:
+  Scoreboard.draw(self,game.link.roster,int(game.last_frame.get("id",0)))
+  return
  var tag="ЛАЗУРЬ   /   CT" if game.team==2 else "БАГРЯНЕЦ   /   T"
  draw_rect(Rect2(555,16,490,48),INK)
  center(48,"%s     ◆     СЧЁТ   %d"%[tag,game.frags],19,GOLD)
+ draw_feed()
  if game.team not in [1,2] or game.last_frame.get("team_menu",false):
   draw_rect(Rect2(420,354,760,140),INK)
   center(408,"Выбор стороны",28,GOLD)

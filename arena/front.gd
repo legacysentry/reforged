@@ -10,6 +10,7 @@ const COUNT=6
 var game
 var menu=View.new()
 var form=View.new()
+var title_font=FontVariation.new()
 var serif=SystemFont.new()
 var ui=SystemFont.new()
 var tab=""
@@ -28,6 +29,8 @@ func setup(parent):
  visibility_changed.connect(sync_stage)
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  mouse_filter=MOUSE_FILTER_STOP
+ title_font.base_font=preload("res://arena/fonts/oswald-bold.woff2")
+ title_font.spacing_glyph=-2
  serif.font_names=["Georgia","Times New Roman","DejaVu Serif"]
  ui.font_names=["Avenir Next","Arial","DejaVu Sans"]
  build(menu,"front",Rect2(116,402,424,292))
@@ -366,8 +369,8 @@ func _draw():
   draw_circle(p,1.3,light,true,-1.,true)
   light.a*=.16
   draw_circle(p,4.,light,true,-1.,true)
- text(111,229,"Legacy",82,IVORY,serif)
- text(111,313,"Sentry",82,GOLD,serif)
+ text(111,206,"Legacy",93,IVORY,title_font)
+ text(111,306,"Sentry",93,Color("e8b65b"),title_font)
  ornament(118,360,420)
  var server_y=775 if game.mode else 699
  text(116,server_y,game.NET.PROD,20,IVORY)

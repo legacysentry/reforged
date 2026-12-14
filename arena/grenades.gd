@@ -5,6 +5,7 @@ var stage=0
 var age=0.
 var flights={}
 var template
+signal exploded(point:Vector3,strength:float)
 
 func _ready():
  var art=preload("res://arena/arsenal/4.glb").instantiate()
@@ -71,6 +72,7 @@ func sync(rows,blasts):
   if p.is_finite() and r[3]>0:_blast(p,clampf(r[3]/2.5,.25,2.))
 
 func _blast(p,strength):
+ exploded.emit(p,strength)
  var game=get_parent()
  var flame=game.sparks(p,"ff852e",36,.37)
  flame.scale_amount_max=3.4*strength

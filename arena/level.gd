@@ -287,6 +287,7 @@ func load_map(path: String) -> bool:
 	mesh.surface_set_material(0,mat)
 	var keep := MeshInstance3D.new()
 	keep.mesh=mesh
+	keep.layers|=preload("res://arena/wall_marks.gd").WALL_LAYER
 	keep.name="Citadel"
 	# BSP walls can have only the interior face. Block sunlight from either side.
 	keep.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED

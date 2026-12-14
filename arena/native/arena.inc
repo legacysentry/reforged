@@ -185,7 +185,35 @@ static void Arena_Move( usercmd_t *cmd )
     cmd->forwardmove = speed * f;
     cmd->sidemove = speed * s;
     cmd->buttons = b & (IN_ATTACK | IN_JUMP | IN_DUCK | IN_FORWARD | IN_BACK |
-                        IN_ATTACK2 | IN_USE | IN_MOVELEFT | IN_MOVERIGHT | IN_RELOAD);
+                        IN_ATTACK2 | IN_USE | IN_MOVELEFT | IN_MOVERIGHT | IN_RELOAD | IN_SCORE);
+}
+
+// Capture names at the time of death, including players outside the camera.
+static void Arena_SendDeath(const byte *p, int n)
+{
+    if (arena_fd < 0 || n < 4 || p[0] > MAX_CLIENTS) return;
+    const byte *end = memchr(p+3, 0, n-3);
+    if (!end) return;
+    byte packet[1 + 96 + 2*(3+255) + MAX_USERMSG_LENGTH];
+    size_t used = 1 + strlen(arena_key);
+    packet[0] = 'K';
+    memcpy(packet+1, arena_key, used-1);
+    for (int i=0; i<2; ++i) {
+        int id = p[i];
+        const char *name = id && id <= cl.maxclients ? cl.players[id-1].name : "";
+        size_t len = strnlen(name, sizeof(cl.players[0].name));
+        if (len > 255) len = 0;
+        packet[used++] = id;
+        packet[used++] = arena.teams[id];
+        packet[used++] = len;
+        memcpy(packet+used, name, len);
+        used += len;
+    }
+    // Headshot byte and cause only. Ignore optional ReGameDLL extensions.
+    size_t size = end - (p+2);
+    if (size > MAX_USERMSG_LENGTH) return;
+    memcpy(packet+used, p+2, size);
+    send(arena_fd, packet, used+size, 0);
 }
 
 void Arena_Message( const char *name, const byte *p, int n )
@@ -210,6 +238,7 @@ void Arena_Message( const char *name, const byte *p, int n )
         arena.last_killer = p[0];
         arena.last_victim = p[1];
         arena.death_seq++;
+        Arena_SendDeath(p, n);
     }
     int id = p[0];
     if (!strcmp(name, "Battery") && n >= 2) arena.armor = p[0] | p[1] << 8;
@@ -338,12 +367,12 @@ static void Arena_SendFrame(const char *frame, size_t bytes)
     }
 }
 
-// Only public scoreboard names for @ completions. No player metadata.
-static void Arena_SendNames(void)
+// One public scoreboard snapshot also supplies names for chat completion.
+static void Arena_SendRoster(void)
 {
     static double next;
     if (host.realtime < next) return;
-    next = host.realtime + 2.0;
+    next = host.realtime + 0.25;
     unsigned char packet[4096];
     size_t used = strlen(arena_key)+1;
     packet[0] = 'N';
@@ -351,7 +380,15 @@ static void Arena_SendNames(void)
     for (int i=0; i<cl.maxclients && i<MAX_CLIENTS; ++i) {
         const char *name = cl.players[i].name;
         size_t n = strnlen(name, sizeof(cl.players[i].name));
-        if (!n || n>=sizeof(cl.players[i].name) || n>255 || used+n+1>sizeof(packet)) continue;
+        if (!n || n>=sizeof(cl.players[i].name) || n>255 || used+n+9>sizeof(packet)) continue;
+        int id = i+1;
+        packet[used++] = id;
+        packet[used++] = arena.teams[id];
+        uint16_t stats[] = { (uint16_t)arena.kills[id], (uint16_t)arena.deaths[id], (uint16_t)cl.players[i].ping };
+        for (int j=0; j<3; ++j) {
+            packet[used++] = stats[j] & 255;
+            packet[used++] = stats[j] >> 8;
+        }
         packet[used++] = n;
         memcpy(packet+used, name, n);
         used += n;
@@ -441,6 +478,6 @@ static void Arena_Send( void )
     if (!filled) return;
     size_t bytes = Arena_EndPacket(frame, sizeof(frame), filled, active ? &arena.turrets : NULL);
     if (bytes) Arena_SendFrame(frame, bytes);
-    if (active) Arena_SendNames();
+    if (active) Arena_SendRoster();
 }
 #undef BOOLSTR

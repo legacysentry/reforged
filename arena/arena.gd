@@ -15,6 +15,7 @@ var placement=preload("res://arena/placement.gd").new()
 var portals=preload("res://arena/portals.gd").new()
 var impacts=preload("res://arena/impacts.gd").new()
 var tracers=preload("res://arena/tracers.gd").new()
+var wall_marks=preload("res://arena/wall_marks.gd").new()
 var trace_pending=false
 var grenades=preload("res://arena/grenades.gd").new()
 var pickups=preload("res://arena/pickups.gd").new()
@@ -41,6 +42,7 @@ var finishes={}
 var sounds={}
 var muted=false
 var menu=true
+var show_scores=false
 var valid=false
 var status=""
 var hp=100
@@ -76,6 +78,9 @@ func _ready():
  add_child(buildings)
  add_child(placement)
  add_child(tracers)
+ add_child(wall_marks)
+ tracers.wall_contact.connect(wall_marks.impact)
+ grenades.exploded.connect(wall_marks.blast)
  add_child(grenades)
  add_child(cam)
  cam.near=.023
@@ -225,6 +230,7 @@ func disconnect_session():
  placement.clear()
  impacts.clear()
  tracers.clear()
+ wall_marks.clear()
  grenades.clear()
  trace_pending=false
  mode=0
@@ -234,6 +240,7 @@ func disconnect_session():
  set_menu(true)
 
 func chat_focus(open):
+ show_scores=false
  secondary.release()
  jumping=false
  jump_edges.clear()
@@ -243,6 +250,7 @@ func chat_focus(open):
  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
 
 func set_menu(open):
+ show_scores=false
  menu=open
  if open:chat.dismiss()
  chat.visible=mode==ONLINE and not menu
@@ -300,6 +308,10 @@ func _input(ev):
    get_viewport().set_input_as_handled()
    return
   if chat.is_open():return
+  if code==KEY_TAB:
+   if not (ev is InputEventKey and ev.echo):show_scores=ev.pressed
+   get_viewport().set_input_as_handled()
+   return
  if code!=KEY_SPACE or (ev is InputEventKey and ev.echo):return
  if hp<=0 or team not in [1,2]:return
  if ev.pressed:jump_hint=2.
@@ -371,9 +383,11 @@ func menu_sound(accepted):
  sound("confirm" if accepted else "fall",-12.)
 
 func get_buttons():
- if chat.is_open():return 0
- if menu or (mode==ONLINE and (team not in [1,2] or last_frame.get("team_menu",false))):return 0
- var mask=1 if settings.held("fire") else 0
+ if menu or chat.is_open():return 0
+ # ReHLDS sends ping updates while IN_SCORE is held.
+ var mask=32768 if show_scores else 0
+ if mode==ONLINE and (team not in [1,2] or last_frame.get("team_menu",false)):return mask
+ if settings.held("fire"):mask|=1
  if jumping:mask|=2
  if hp<=0 or (mode==ONLINE and (link.ui.top() or placement.consuming_mouse())):
   secondary.release()
@@ -453,7 +467,7 @@ func _process(dt):
    disconnect_session()
    return
   chat.names=link.names
-  chat.compact_hidden=not link.ui.top().is_empty() or team not in [1,2]
+  chat.compact_hidden=show_scores or not link.ui.top().is_empty() or team not in [1,2]
   buttons=read_move()
   link.send_input(buttons,pitch,yaw)
   reload_time=maxf(0,reload_time-dt)
