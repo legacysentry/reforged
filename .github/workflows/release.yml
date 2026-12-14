@@ -1,0 +1,94 @@
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Resume a draft (vX.Y.Z), or leave blank to run Release Please
+        type: string
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name || inputs.tag }}
+      sha: ${{ steps.release.outputs.sha || steps.resume.outputs.sha }}
+    steps:
+      - id: release
+        if: inputs.tag == ''
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+      - id: resume
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.created == 'true' || inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$SHA"
+          git merge-base --is-ancestor "$SHA" origin/main
+          test "v$(git show "$SHA:version.txt")" = "$TAG"
+          git show "$SHA:project.godot" | grep -F "config/version=\"${TAG#v}\""
+  windows:
+    needs: [prepare, verify]
+    uses: ./.github/workflows/windows.yml
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+  publish:
+    needs: [prepare, windows]
+    concurrency:
+      group: publish-${{ needs.prepare.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: windows-x64
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          file="Reforged-$TAG-windows-x64.zip"
+          test -s "$file"
+          unzip -t "$file"
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/commits/$TAG" --jq .sha)" = "$SHA"
+          metadata=$(gh release view "$TAG" -R "$repo" --json isDraft,assets)
+          if ! jq -e --arg f "$file" '.assets[] | select(.name == $f)' <<< "$metadata"; then
+            test "$(jq .isDraft <<< "$metadata")" = true
+            gh release upload "$TAG" "$file" -R "$repo"
+          fi
+          gh release download "$TAG" -R "$repo" --pattern "$file" -D verify
+          cmp "$file" "verify/$file"
+          if [[ $(jq .isDraft <<< "$metadata") == true ]]; then
+            gh release edit "$TAG" -R "$repo" --draft=false
+          fi
