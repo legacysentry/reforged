@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Legacy Sentry Reforged"
-config/version="0.0.0" ; x-release-please-version
+config/version="0.0.1" ; x-release-please-version
 run/main_scene="res://arena/arena.tscn"
 config/features=PackedStringArray("4.8")
 config/icon="res://arena/icons/LegacySentry.png"
