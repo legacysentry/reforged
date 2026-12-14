@@ -86,6 +86,8 @@ func fragment(bytes:PackedByteArray)->PackedByteArray:
  return data
 
 func start() -> String:
+ if OS.get_name()=="Windows":
+  return "Для сетевого матча нужен адаптер Legacy Sentry для Windows."
  stop()
  if not FileAccess.file_exists(NATIVE+".cache/game/xash3d"):
   return "Запусти Play.command для сборки адаптера LegacySentry."
